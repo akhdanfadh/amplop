@@ -2,7 +2,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
-import { getGetCurrentSessionQueryKey } from "@/api/generated/amplop";
+import { getGetCurrentSessionQueryKey, getGetTOTPStatusQueryKey } from "@/api/generated/amplop";
 import type { SignInResult } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
 import { data, held, holdReads, lose, memberSession, problem } from "@/test/server";
@@ -19,18 +19,17 @@ import {
   drawnUntilSecurity,
   offStatus,
   on,
-  sent,
   statusRead,
   statusReads,
   totpApi,
   type TotpApi,
 } from "./test/helpers";
+import { withoutTwoFactor } from "./text";
 
 // The tests of the two-factor page under Security while two-factor
 // authentication is on: replacing the backup codes and turning it off,
 // through the app's own routes.
 
-const forbidden = 403;
 const requestTimeout = 408;
 const conflict = 409;
 const created = 201;
@@ -118,7 +117,7 @@ async function holdOldStatus(api: TotpApi): Promise<() => void> {
 /**
  * isOff returns what Security says while two-factor authentication is off.
  */
-const isOff = () => page.getByText("Anyone who knows your password can sign in.");
+const isOff = () => page.getByText(withoutTwoFactor("member"));
 
 describe("two-factor management", () => {
   // Halves on two lines could be paired wrong by someone who writes them down.
@@ -272,7 +271,7 @@ describe("two-factor management", () => {
 
     // Then
     await expect
-      .element(page.getByRole("heading", { level: 1, name: "Set up two-factor authentication" }))
+      .element(page.getByRole("heading", { level: 1, name: "Turn on two-factor authentication" }))
       .toBeVisible();
   });
 
@@ -362,15 +361,44 @@ describe("two-factor management", () => {
       .toBeVisible();
   });
 
-  it("tells an administrator they must keep it on, with no way to turn it off", async () => {
-    await open(on("admin"));
+  it.each([
+    { role: "member", more: 0 },
+    { role: "admin", more: 1 },
+  ] as const)(
+    "says what the password alone would open before a role of $role turns it off",
+    async ({ role, more }) => {
+      // Given
+      await open(on(role));
 
-    await expect
-      .element(page.getByText("Administrators must keep two-factor authentication on."))
-      .toBeVisible();
-    expect(
-      page.getByRole("button", { name: "Turn off two-factor authentication" }).query(),
-    ).toBeNull();
+      // When
+      await userEvent.click(
+        page.getByRole("button", { name: "Turn off two-factor authentication" }),
+      );
+
+      // Then
+      const form = page.getByRole("form", { name: "Turn off two-factor authentication" });
+      await expect
+        .element(form.getByText(/^Without it, anyone who knows your password can sign in/))
+        .toBeVisible();
+      expect(form.getByText(/the mail of every member without two-factor/).elements()).toHaveLength(
+        more,
+      );
+    },
+  );
+
+  it("turns off for an administrator too, whom Security then tells what their password opens", async () => {
+    // Given
+    await open(on("admin"));
+    const turnOff = page.getByRole("button", { name: "Turn off two-factor authentication" });
+    await userEvent.click(turnOff);
+    await userEvent.keyboard("123456");
+
+    // When
+    await userEvent.click(turnOff);
+
+    // Then
+    await expect.element(page.getByText(/^Two-factor authentication is off\./)).toBeVisible();
+    await expect.element(page.getByText(withoutTwoFactor("admin"))).toBeVisible();
   });
 
   it("replaces the backup codes with a fresh code, asking before leaving the new ones", async () => {
@@ -609,7 +637,8 @@ describe("two-factor management", () => {
 
   it("says on Security that the new codes count, though a status read from before their saving answers after it", async () => {
     // Given new codes, whose saving is still under way as the member leaves,
-    // and Security's status read, answered from before it but still on its way.
+    // and a status read of Security's, answered from before it but still on its
+    // way.
     const server = totpApi({
       status: "on",
       backupCodesLeft: 3,
@@ -629,9 +658,12 @@ describe("two-factor management", () => {
       await late.promise;
       return data(before);
     });
-    const opened = sent(server).length;
     await leaveWhileSaving();
-    await expect.poll(() => sent(server).slice(opened)).toContain("GET /api/v0/totp");
+    const opened = statusReads(server);
+    void router.options.context.queryClient.refetchQueries({
+      queryKey: getGetTOTPStatusQueryKey(),
+    });
+    await expect.poll(() => statusReads(server)).toBeGreaterThan(opened);
 
     // When the server saves them, and that read's answer comes only then.
     saving.resolve();
@@ -822,34 +854,5 @@ describe("two-factor management", () => {
       .toBeVisible();
     expect(router.state.location.pathname).toBe("/sign-in");
     expect(router.state.location.search).toEqual({ redirect: "/settings/security/two-factor" });
-  });
-
-  it("shows the administrator line after a refused turn-off rereads the role", async () => {
-    const server = on();
-    // The member was made an administrator since the page opened. The server
-    // refuses no turn-off by role any more: the page's branch for it, and this
-    // test, go with #293's second part.
-    server.server.once("POST", "/api/v0/totp/disable", () => {
-      server.role = "admin";
-      return problem(forbidden, "/api/v0/problems/forbidden");
-    });
-    await open(server);
-
-    await userEvent.click(page.getByRole("button", { name: "Turn off two-factor authentication" }));
-    await userEvent.keyboard("123456");
-    await userEvent.click(page.getByRole("button", { name: "Turn off two-factor authentication" }));
-
-    await expect
-      .element(page.getByText("Administrators must keep two-factor authentication on."))
-      .toBeVisible();
-    expect(
-      page.getByRole("button", { name: "Turn off two-factor authentication" }).query(),
-    ).toBeNull();
-    // The form is gone with its way back: focus and the other section move on.
-    await expect.element(page.getByRole("heading", { name: "Turn off" })).toHaveFocus();
-    const replace = page.getByRole("button", { name: "Replace backup codes" });
-    await expect.element(replace).toBeEnabled();
-    await userEvent.click(replace);
-    await expect.element(codeField()).toHaveFocus();
   });
 });

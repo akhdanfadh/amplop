@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { QRCodeSVG } from "qrcode.react";
 import {
   getGetTOTPStatusQueryKey,
@@ -17,7 +18,7 @@ import { useReadFailure } from "@/api/read-failure";
 import type { ApiError } from "@/api/transport";
 import { isShown, useReadiness } from "@/api/updating";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { lineLinkClass } from "@/components/link-style";
+import { lineLinkClass, textLinkClass } from "@/components/link-style";
 import { LoadingLine } from "@/components/loading-line";
 import type { NoticeTone } from "@/components/notice-box";
 import { ReadError } from "@/components/read-error";
@@ -40,24 +41,46 @@ const conflict = 409;
 const qrQuietZone = 4;
 
 /**
- * The password step's words before a setup starts or continues. Naming apps
- * helps someone who has none yet.
+ * What the password step says above its field before a setup starts. Naming
+ * apps helps someone who has none yet.
  */
-const startLead =
-  "Enter your password to start. You need an authenticator app on your phone, such as Google Authenticator, Microsoft Authenticator, 1Password, or Aegis.";
+const appNeeded =
+  "You need an authenticator app on your phone, such as Google Authenticator, Microsoft Authenticator, 1Password, or Aegis.";
+
+/**
+ * The password step's words before a setup starts.
+ */
+const startLead = "Enter your password to start.";
 
 /**
  * What the password step says above its field when the setup this page
  * showed can't go on here: another browser started or canceled one, another
  * tab canceled this one, or the member signed in again in another tab, since
- * only the session that started a setup may finish it.
+ * only the session that started a setup may finish it. verified says whether a
+ * reset link can reach the account's address.
  */
-const endedNotice =
-  "This two-factor setup ended because you signed in again, or because one was started or cancelled in another browser or tab. If that wasn't you, sign out and reset your password.";
+function endedNotice(verified: boolean): ReactNode {
+  return (
+    <>
+      This two-factor setup ended because you signed in again, or because one was started or
+      cancelled in another browser or tab. If that wasn't you,{" "}
+      {verified ? (
+        <>
+          <Link to="/forgot-password" className={textLinkClass}>
+            reset your password
+          </Link>
+          .
+        </>
+      ) : (
+        "someone else might know your password, which you can reset once your email address is verified."
+      )}
+    </>
+  );
+}
 
 /**
- * The password step's words under endedNotice, in place of startLead: a
- * member who was setting up has the app it names.
+ * The password step's words under endedNotice, in place of startLead. That
+ * notice stands in place of appNeeded: a member who was setting up has an app.
  */
 const endedLead = "Enter your password to start again here.";
 
@@ -85,42 +108,52 @@ type Shown =
   | undefined;
 
 /**
- * useSetupFlow sets up two-factor authentication for email's account: the
- * password, the QR code and its first code, then the backup codes, until
- * "I've saved these codes" turns it on. It follows the server's status, so
- * a reload, or another tab, lands on the step the setup is at; while the
- * password or the first code is sent, what its answer may bring waits for
- * that answer. Only what the server shows after the password is held here.
+ * useSetupFlow sets up two-factor authentication for email's account, whose
+ * address is verified or not: the password, the QR code and its first code,
+ * then the backup codes, until "I've saved these codes" turns it on. It follows
+ * the server's status, so a reload, or another tab, lands on the step the setup
+ * is at; while the password or the first code is sent, what its answer may
+ * bring waits for that answer. Only what the server shows after the password is
+ * held here.
  * It returns the stage and its content, for the page to place, e.g. in a
  * settings page; step, which names what content shows and is undefined until
  * the status is read; later, whether the page showed something before it, e.g.
  * that it reads the status; and isOff, whether the status it goes by is off.
- * onFinished runs once two-factor is on here, after the session cookie it
- * replaced is cleared from the cache; onCanceled once the setup is
- * canceled; onError, where given, receives every request's failure, the
- * status reads' included, e.g. for the page to stop on a 401. Pass a stable
- * onError, e.g. from useCallback: a failed read is reported again when it
- * changes.
+ * onStep runs as the password or the first code is sent; onFinished once
+ * two-factor is on here, after the session cookie it replaced is cleared from
+ * the cache; onCanceled once the setup is canceled. finished says that the
+ * setup worked here and the page is about to leave. opensAtTitle leaves the
+ * keyboard on the page's title whenever the password is asked, for a page that
+ * asks whether to set it up at all; the steps after take it. news is then the
+ * id of what became of an earlier setup, where this page can tell, for the title
+ * to be read with; only the password step says it.
  */
 export function useSetupFlow({
   email,
+  verified,
+  onStep,
   onFinished,
   onCanceled,
-  onError,
+  opensAtTitle = false,
 }: {
   email: string;
+  verified: boolean;
+  onStep?: () => void;
   onFinished: () => void;
   onCanceled: () => void;
-  onError?: ((err: ApiError) => void) | undefined;
+  opensAtTitle?: boolean;
 }): {
   stage: SetupStage;
   step: string | undefined;
   later: boolean;
   content: ReactNode;
   isOff: boolean;
+  finished: boolean;
+  news: string | undefined;
 } {
   const client = useQueryClient();
   const showStatus = useShowStatus();
+  const newsId = useId();
   const [shown, setShown] = useState<Shown>();
   // While the answer to a cancel here stays lost, when the status then held
   // was written: that cancel may be what ends the setup.
@@ -128,9 +161,9 @@ export function useSetupFlow({
   // Options on the hooks, not on mutate(): TanStack Query runs mutate()'s
   // callbacks only while this page is mounted, and a member may leave
   // while a request runs.
-  const start = useStartTOTPEnrollment({ mutation: { gcTime: 0, onError } });
-  const reveal = useShowWaitingTOTPBackupCodes({ mutation: { gcTime: 0, onError } });
-  const check = useCheckTOTPEnrollmentCode({ mutation: { gcTime: 0, onError } });
+  const start = useStartTOTPEnrollment({ mutation: { gcTime: 0, onMutate: onStep } });
+  const reveal = useShowWaitingTOTPBackupCodes({ mutation: { gcTime: 0, onMutate: onStep } });
+  const check = useCheckTOTPEnrollmentCode({ mutation: { gcTime: 0, onMutate: onStep } });
   const finish = useFinishTOTPEnrollment({
     mutation: {
       gcTime: 0,
@@ -142,10 +175,9 @@ export function useSetupFlow({
       // Security after leaving mid-request, still watches its queries,
       // which then read afresh; a removed one would leave it waiting.
       onSuccess: () => void resetSession(client),
-      onError,
     },
   });
-  const cancel = useCancelTOTPEnrollment({ mutation: { gcTime: 0, onError } });
+  const cancel = useCancelTOTPEnrollment({ mutation: { gcTime: 0 } });
   const status = useGetTOTPStatus({
     query: {
       // As TwoFactorPage reads it, whose route's loader read it first.
@@ -163,18 +195,17 @@ export function useSetupFlow({
   // While a step sends, a read may already see what its answer brings, e.g. codes
   // that wait. The step then stays until the answer: its form, which takes the
   // answer, would be gone. A read no answer of the step can bring counts at
-  // once: "on", and, during the code's check, that the setup ended.
+  // once: "on", and, during the code's check, that the setup ended. A finish that
+  // worked drops the old status (resetSession): the codes then stay until the
+  // page leaves (onFinished).
   const latest = status.data?.data.status;
-  const holds = start.isPending ? latest !== "on" : check.isPending && latest === "pending";
+  const holds =
+    finish.isSuccess ||
+    (start.isPending ? latest !== "on" : check.isPending && latest === "pending");
   const read = holds ? seen : status.data;
   const current = answered && answered.replaces === status.data ? answered.status : read?.data;
   const failure = useReadFailure(status);
   const stage = setupStage(current, failure.error, shown);
-  // A read fails as a write does, e.g. with a 401 once the session ended,
-  // also when an earlier read's status is still shown.
-  useEffect(() => {
-    if (status.error) onError?.(status.error);
-  }, [status.error, onError]);
   // A status that changes to one asking for the password, e.g. the setup
   // expired, makes what this page holds stale: drop it. One that reads off
   // means the setup can't go on here, which the password step then says
@@ -221,6 +252,18 @@ export function useSetupFlow({
     void showStatus(next);
   }
 
+  // showPending goes on with a setup that runs, with its codes waiting or not.
+  function showPending({ backupCodesWaiting }: { backupCodesWaiting: boolean }): void {
+    // Read here: the offer may have been stopped while the step's request ran.
+    const held = client.getQueryData(getGetTOTPStatusQueryKey());
+    showAnswered({
+      status: "pending",
+      backupCodesLeft: 0,
+      backupCodesWaiting,
+      offered: held?.data.offered === true,
+    });
+  }
+
   function showCodes(codes: WaitingBackupCodes): void {
     // An earlier press's failure says nothing about these.
     finish.reset();
@@ -251,10 +294,11 @@ export function useSetupFlow({
     (cancel.isError && lostCancel !== undefined && status.isFetching && !updating);
 
   // It must not race a code check or a finish, which need the setup it ends:
-  // while one of them runs, this button waits.
+  // while one of them runs, this button waits; a finished setup has nothing left
+  // to cancel.
   const cancelButton = (
     <CancelSetup
-      isDisabled={finish.isPending || check.isPending}
+      isDisabled={finish.isPending || finish.isSuccess || check.isPending}
       pending={cancelRuns}
       failure={writeFailure(cancelRuns ? null : cancel.error, (err) =>
         // This step still shows, so a status read since says that the setup is
@@ -269,16 +313,31 @@ export function useSetupFlow({
   );
 
   let content: ReactNode = null;
-  // The password step's words, with what became of an earlier setup if this
-  // page can tell.
-  let notice: string | undefined;
+  // The password step's words: what became of an earlier setup, if this page
+  // can tell, what the member needs to start, and the field's own.
+  let happened: ReactNode;
+  let needs = "";
   let lead = startLead;
-  if (current?.status === "expired")
-    lead = `This setup expired. Remove the amplop entry from your authenticator app, then start again. ${startLead}`;
-  else if (shown?.kind === "ended") {
-    notice = endedNotice;
+  if (current?.status === "expired") {
+    happened =
+      "This setup expired. Remove the amplop entry from your authenticator app, then start again.";
+    needs = ` ${appNeeded}`;
+  } else if (current?.backupCodesWaiting) {
+    happened = "Your setup isn't finished: you haven't saved its backup codes yet.";
+    lead = "Enter your password to see them.";
+  } else if (shown?.kind === "ended") {
+    happened = endedNotice(verified);
     lead = endedLead;
-  }
+  } else needs = appNeeded;
+  // What happened goes where a screen reader reads it with what takes focus:
+  // the field, which PasswordStep ties to its notice, or the page's title.
+  const news = happened ? newsId : undefined;
+  const notice = (
+    <>
+      {happened && <span id={newsId}>{happened}</span>}
+      {needs}
+    </>
+  );
   if (stage === "loading")
     content = (
       <div className="text-sm">
@@ -294,8 +353,10 @@ export function useSetupFlow({
       <PasswordStep
         email={email}
         label="Show your backup codes"
-        lead="Enter your password to see the backup codes you haven't saved yet."
+        notice={notice}
+        lead={lead}
         later={later}
+        focusStays={opensAtTitle}
         mutation={reveal}
         onDone={(result) => {
           // Another tab may have started this setup after a Cancel here, whose
@@ -313,23 +374,16 @@ export function useSetupFlow({
         key={current?.status}
         email={email}
         label="Start setup"
-        // The field takes focus, so what happened goes where a screen
-        // reader reads it with the field: in its description, or in the
-        // notice above it, which PasswordStep ties to it.
         notice={notice}
         lead={lead}
         later={later}
+        focusStays={opensAtTitle}
         mutation={start}
         onDone={(result) => {
           // Nor may the answer to an earlier setup's Cancel close this one.
           cancel.reset();
           setShown({ kind: "secret", enrollment: result.data });
-          showAnswered({
-            status: "pending",
-            backupCodesLeft: 0,
-            backupCodesWaiting: false,
-            offered: current.offered,
-          });
+          showPending({ backupCodesWaiting: false });
         }}
         onRefused={recheck}
       />
@@ -345,12 +399,7 @@ export function useSetupFlow({
           mutation={check}
           onDone={(result) => {
             showCodes(result.data);
-            showAnswered({
-              status: "pending",
-              backupCodesLeft: 0,
-              backupCodesWaiting: true,
-              offered: current.offered,
-            });
+            showPending({ backupCodesWaiting: true });
           }}
           onRefused={recheck}
         />
@@ -365,6 +414,7 @@ export function useSetupFlow({
         headingLevel={2}
         codes={shown.codes}
         saving={finish.isPending}
+        saved={finish.isSuccess}
         error={finish.error}
         // In doubt after a refusal too: it may follow a press whose answer
         // was lost. A status read since the press that still shows this step
@@ -392,7 +442,15 @@ export function useSetupFlow({
       </CodesStep>
     );
 
-  return { stage, step, later, content, isOff: current?.status === "off" };
+  return {
+    stage,
+    step,
+    later,
+    content,
+    isOff: current?.status === "off",
+    finished: finish.isSuccess,
+    news,
+  };
 }
 
 /**

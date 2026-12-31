@@ -58,9 +58,11 @@ Run every command here from this folder, `docker/`.
    not ready](#when-amplop-is-not-ready).
 
 4. Open `https://<your domain>/setup`, enter `AMPLOP_SETUP_TOKEN`, and
-   create the first administrator. amplop signs you in and asks you to set
-   up two-factor authentication at once; an administrator needs it. If
-   you leave, sign in again to continue.
+   create the first administrator. amplop signs you in and offers to set
+   up two-factor authentication. You can say "Not now": [An administrator
+   without two-factor
+   authentication](#an-administrator-without-two-factor-authentication)
+   says what you then risk.
 
 5. Empty `AMPLOP_SETUP_TOKEN` in `.env` and apply it:
 
@@ -1099,7 +1101,8 @@ administrator who is active by then. With the option
 it records as `system-email-removed`, and every account's password reset
 links, and refuses the account's current password. All of this commits
 together, or none of it does. The administrator then signs in with the
-new password and sets up two-factor authentication again.
+new password, and amplop offers to turn on two-factor authentication
+again.
 
 If someone else may have been in the account, look at the mail server
 and the username the command names, so run it without `-T`. If they are
@@ -1373,9 +1376,11 @@ copies, where the proxy must send nothing to a copy that is not ready.
 ### Letting others create accounts
 
 Registration starts closed, so the first administrator is the only
-account. To let others join, the administrator, once two-factor
-authentication is set up, opens Settings, saves the system email settings,
-sends a test message that passes, and opens registration there. Visitors
+account. To let others join, the administrator opens Settings, saves the
+system email settings, sends a test message that passes, and opens
+registration there. Turn on two-factor authentication before that: from
+then on, [your password opens more than your own
+mail](#an-administrator-without-two-factor-authentication). Visitors
 then find "Create an account" on the sign-in page and get their sign-up
 link by email. While amplop is under maintenance after a
 [restore](#backups), nobody can join, also when registration is open.
@@ -1386,6 +1391,25 @@ registration again once they have, or keep amplop behind a VPN. amplop
 [limits](#limits) the registration emails it sends each hour, links and
 notices for all visitors together, so strangers cannot make it send
 unlimited mail through your mail account.
+
+### An administrator without two-factor authentication
+
+Two-factor authentication asks for a code from an authenticator app after
+the password. amplop offers it after each sign-in until the account turns
+it on or says "Don't ask again", and it stays a choice, for an
+administrator too. Turning it off, a password reset, and
+[`amplop recover-admin`](#administrator-recovery) start the offer again.
+
+Without it, whoever knows an administrator's password can do everything
+the administrator can. That is more than reading one person's mail: they
+could save a mail server of their own as system email, ask for a password
+reset for each member with a verified email address, and receive the links.
+They could then read the mail of every member who has no two-factor
+authentication, since a password reset does not turn it off. If you are the
+only member, your own mail is what is at stake.
+
+So turn it on, under Settings, Security, before others join, and ask them
+to turn it on too: it protects their mail also when your password is known.
 
 ### Firewalls
 

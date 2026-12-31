@@ -1,4 +1,4 @@
-import { expect, onTestFinished } from "vite-plus/test";
+import { expect } from "vite-plus/test";
 import { page, userEvent, type Locator } from "vite-plus/test/browser/context";
 import type {
   CurrentSession,
@@ -7,7 +7,7 @@ import type {
   TotpStatus,
   WaitingBackupCodes,
 } from "@/api/generated/model";
-import { wrongPassword } from "@/features/identity/test/helpers";
+import { watchPage, wrongPassword } from "@/features/identity/test/helpers";
 import { boxOf } from "@/test/layout";
 import type { appRouter } from "@/test/app-router";
 import { data, fakeServer, memberSession, type Server } from "@/test/server";
@@ -118,8 +118,8 @@ export type TotpApi = {
 /**
  * totpApi returns a TotpApi for a member with role whose two-factor
  * status is totp. Its server answers two-factor authentication's
- * operations, the session read, which says whether an administrator's is
- * not on, the signed-in browsers, and sign-out, which ends the session.
+ * operations, the session read, with role, the signed-in browsers, and
+ * sign-out, which ends the session.
  */
 export function totpApi(totp: TotpStatus, role: CurrentSession["role"] = "member"): TotpApi {
   const server = fakeServer({ ...memberSession, role });
@@ -129,8 +129,6 @@ export function totpApi(totp: TotpStatus, role: CurrentSession["role"] = "member
     data({
       ...memberSession,
       role: api.role,
-      // The app sends an administrator to the setup card until it is on.
-      totpRequired: api.role === "admin" && api.totp.status !== "on",
     } satisfies CurrentSession),
   );
   server.on("DELETE", "/api/v0/sessions/current", () => {
@@ -334,17 +332,6 @@ export async function cancelSetup(): Promise<void> {
   await userEvent.click(
     page.getByRole("alertdialog").getByRole("button", { name: "Cancel setup" }),
   );
-}
-
-/**
- * watchPage runs look now and after every change to the page, also one that
- * the next change undoes before the screen shows it.
- */
-export function watchPage(look: () => void): void {
-  const watcher = new MutationObserver(look);
-  watcher.observe(document.body, { childList: true, subtree: true, characterData: true });
-  onTestFinished(() => watcher.disconnect());
-  look();
 }
 
 /**

@@ -373,7 +373,7 @@ describe("the verify-email page", () => {
     // Given
     const server = fakeServer(memberSession);
     server.on("GET", "/api/v0/totp", () =>
-      data({ status: "off", backupCodesLeft: 0, backupCodesWaiting: false, offered: true }),
+      data({ status: "off", backupCodesLeft: 0, backupCodesWaiting: false, offered: false }),
     );
     server.on("GET", "/api/v0/sessions", () =>
       data({ sessions: [], maxSessions: 100, lastActiveDelaySeconds: 3600 }),

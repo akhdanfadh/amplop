@@ -2,6 +2,8 @@ import type { ReactElement } from "react";
 import { Link } from "@tanstack/react-router";
 import { ShieldCheckIcon, ShieldOffIcon } from "lucide-react";
 import { useGetTOTPStatus } from "@/api/generated/amplop";
+import type { CurrentSession } from "@/api/generated/model";
+import { loadedFreshMs } from "@/api/cached-read";
 import { userMessage } from "@/api/problem";
 import { useReadFailure } from "@/api/read-failure";
 import { ReadError } from "@/components/read-error";
@@ -13,10 +15,11 @@ import { SettingsSection } from "@/components/settings-page";
 import {
   checkingStatus,
   codesLeft,
-  setUpName,
+  turnOnName,
   statusReadFailed,
   twoFactorAbout,
   twoFactorTitle,
+  withoutTwoFactor,
 } from "./text";
 
 /**
@@ -37,13 +40,15 @@ export function TwoFactorBadge({ on }: { on: boolean }): ReactElement {
 
 /**
  * TwoFactorSection is Security's two-factor row: on, with the backup codes
- * left and a way to manage it, or off, with a way to set it up. An
- * unfinished setup counts as off: setting up continues it in the browser
- * that started it, and starts a new one in any other. The setup and the
- * changes happen on the two-factor page.
+ * left and a way to manage it, or off, with what that risks for a member with
+ * role and a way to set it up. An unfinished setup counts as off: setting up
+ * continues it in the browser that started it, and starts a new one in any
+ * other. The setup and the changes happen on the two-factor page.
  */
-export function TwoFactorSection(): ReactElement {
-  const status = useGetTOTPStatus({ query: { networkMode: "always" } });
+export function TwoFactorSection({ role }: { role: CurrentSession["role"] }): ReactElement {
+  const status = useGetTOTPStatus({
+    query: { networkMode: "always", staleTime: loadedFreshMs },
+  });
   const failure = useReadFailure(status);
   const current = status.data?.data;
   const on = current?.status === "on";
@@ -52,8 +57,9 @@ export function TwoFactorSection(): ReactElement {
 
   return (
     <SettingsSection title={twoFactorTitle} about={twoFactorAbout}>
-      {/* Only a first read says so, or one after an ended session, whose
-          failure shows nothing here: background re-reads show nothing. */}
+      {/* Only a read with nothing to show says so (StatusPlaceholder), and not
+          beside its failure, but for an ended session's, which shows nothing
+          here: background re-reads show nothing. */}
       {!current && status.isFetching && (!failure.error || ended) && <StatusPlaceholder />}
       {/* A failed refresh keeps the last state shown and says it may be old. */}
       {failure.error && !ended && (
@@ -77,12 +83,12 @@ export function TwoFactorSection(): ReactElement {
       {current && !on && (
         <>
           <TwoFactorBadge on={false} />
-          <p className="text-muted-foreground">Anyone who knows your password can sign in.</p>
+          <p className="text-muted-foreground">{withoutTwoFactor(role)}</p>
           <Link
             to="/settings/security/two-factor"
             className={buttonVariants({ variant: "default" })}
           >
-            {setUpName}
+            {turnOnName}
           </Link>
         </>
       )}
@@ -92,8 +98,9 @@ export function TwoFactorSection(): ReactElement {
 
 /**
  * StatusPlaceholder stands for the badge, its sentence, and the button while the
- * status is read for the first time, and tells a screen reader so. On and off
- * have the same shape.
+ * status is read with nothing to show: after the route's read of it failed,
+ * after an ended session, or as a setup that finished after its member left it
+ * drops the old status (resetSession). It tells a screen reader so.
  */
 function StatusPlaceholder(): ReactElement {
   return (

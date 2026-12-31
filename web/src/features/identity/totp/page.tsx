@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactElement } from "react";
 import { Link, useNavigate, type HistoryState } from "@tanstack/react-router";
 import { ChevronLeftIcon } from "lucide-react";
 import { loadedFreshMs } from "@/api/cached-read";
-import { useGetCurrentSession, useGetTOTPStatus } from "@/api/generated/amplop";
+import { useGetTOTPStatus } from "@/api/generated/amplop";
 import type { CurrentSession, TotpStatus } from "@/api/generated/model";
 import { cn } from "@/lib/cn";
 import { lineLinkClass } from "@/components/link-style";
@@ -12,7 +12,7 @@ import { securityName } from "@/features/identity/security/text";
 import { BackupCodesSection, TurnOffSection, type OpenSection } from "./manage";
 import { TwoFactorBadge } from "./security-section";
 import { useSetupFlow } from "./setup";
-import { setUpName, twoFactorAbout, twoFactorTitle } from "./text";
+import { turnOnName, twoFactorAbout, twoFactorTitle } from "./text";
 
 /**
  * TwoFactorPage is two-factor authentication's own page, under Security:
@@ -29,10 +29,6 @@ export function TwoFactorPage({ session }: { session: CurrentSession }): ReactEl
   const status = useGetTOTPStatus({
     query: { staleTime: loadedFreshMs, refetchOnWindowFocus: "always", networkMode: "always" },
   });
-  // The live role: a refused turn-off rereads it, e.g. for a member made an
-  // administrator since the page opened.
-  const reader = useGetCurrentSession({ query: { networkMode: "always" } });
-  const role = reader.data?.data.role ?? session.role;
   const current = status.data?.data;
   const on = current?.status === "on";
   // Whether this page has shown two-factor authentication on.
@@ -77,12 +73,18 @@ export function TwoFactorPage({ session }: { session: CurrentSession }): ReactEl
   if (change) return <></>;
   if (on)
     return (
-      <Manage status={current} role={role} back={back} onStale={() => void status.refetch()} />
+      <Manage
+        status={current}
+        role={session.role}
+        back={back}
+        onStale={() => void status.refetch()}
+      />
     );
 
   return (
     <Setup
       email={session.email}
+      verified={session.emailVerified}
       back={back}
       onFinished={() => setChange("on")}
       onCanceled={() => setChange("canceled")}
@@ -97,21 +99,23 @@ export function TwoFactorPage({ session }: { session: CurrentSession }): ReactEl
  */
 function Setup({
   email,
+  verified,
   back,
   onFinished,
   onCanceled,
 }: {
   email: string;
+  verified: boolean;
   back: ReactElement;
   onFinished: () => void;
   onCanceled: () => void;
 }): ReactElement {
-  const { stage, step, later, content } = useSetupFlow({ email, onFinished, onCanceled });
+  const { stage, step, later, content } = useSetupFlow({ email, verified, onFinished, onCanceled });
   // Until the status is read, the page may yet be the one for managing it.
   const reading = stage === "loading" || stage === "error";
   return (
     <SettingsPage
-      title={reading ? twoFactorTitle : setUpName}
+      title={reading ? twoFactorTitle : turnOnName}
       lead={
         reading
           ? twoFactorAbout
@@ -138,14 +142,11 @@ function Manage({
   onStale,
 }: {
   status: TotpStatus;
-  role: "member" | "admin";
+  role: CurrentSession["role"];
   back: ReactElement;
   onStale: () => void;
 }): ReactElement {
   const [open, setOpen] = useState<OpenSection>("none");
-  // Turning off is a member's; a role changed to administrator closes its
-  // form, so the other section opens again.
-  if (role !== "member" && open === "turnOff") setOpen("none");
 
   return (
     <SettingsPage

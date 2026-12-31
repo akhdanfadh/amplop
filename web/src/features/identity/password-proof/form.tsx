@@ -46,7 +46,7 @@ export function PasswordForm<TData, TVariables>({
   label: string;
   fieldLabel: string;
   lead?: string;
-  notice?: string | undefined;
+  notice?: ReactNode;
   button: string;
   working: string;
   beside?: ReactNode;
@@ -98,7 +98,7 @@ export function PasswordForm<TData, TVariables>({
                 description={lead}
                 // The notice comes with the form, and a live region reads
                 // only what changes after it is there.
-                describedBy={notice && noticeId}
+                describedBy={notice ? noticeId : undefined}
                 autoComplete="current-password"
               />
             )}

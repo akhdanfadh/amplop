@@ -3,8 +3,13 @@ import { RouterProvider, type HistoryState } from "@tanstack/react-router";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { page, userEvent, type Locator } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
-import type { AccountProviders, CurrentSession, SignInResult } from "@/api/generated/model";
-import { expectNothingOfAna } from "@/features/identity/test/helpers";
+import type {
+  AccountProviders,
+  CurrentSession,
+  SignInResult,
+  TotpStatus,
+} from "@/api/generated/model";
+import { expectNothingOfAna, watchPage } from "@/features/identity/test/helpers";
 import { appRouter } from "@/test/app-router";
 import { conversation, listedAccount, mailApi } from "@/test/mail-api";
 import {
@@ -31,6 +36,20 @@ const fault = 500;
  */
 const codeNext: SignInResult = { step: "totp" };
 
+/**
+ * notOffered has server offer no two-factor authentication after a password.
+ */
+function notOffered(server: Server): void {
+  server.on("GET", "/api/v0/totp", () => data({ ...twoFactorOff, offered: false }));
+}
+
+const twoFactorOff: TotpStatus = {
+  status: "off",
+  backupCodesLeft: 0,
+  backupCodesWaiting: false,
+  offered: true,
+};
+
 const current = "/api/v0/sessions/current";
 
 /**
@@ -41,6 +60,7 @@ async function openSignIn(server: Server) {
   // What Connected accounts reads before it draws.
   const providers: AccountProviders = { offered: [] };
   server.on("GET", "/api/v0/connected-accounts/providers", () => data(providers));
+  notOffered(server);
   const router = await appRouter("/sign-in?redirect=%2Fsettings%2Fconnected-accounts", server);
   await render(<RouterProvider router={router} />);
   return router;
@@ -207,6 +227,20 @@ describe("sign-in", () => {
 
     // The page drawn, its guard and loader passed, not only the address
     // the router is heading to.
+    await expect.element(connectedAccounts()).toBeVisible();
+    expect(router.state.location.pathname).toBe("/settings/connected-accounts");
+  });
+
+  it("opens that page straight after a code, since two-factor is on then", async () => {
+    // Given a server that would still offer it.
+    const server = fakeServer();
+    const router = await openSignIn(server);
+    server.on("GET", "/api/v0/totp", () => data(twoFactorOff));
+
+    // When
+    await sendStep(server, "code", signsIn(server));
+
+    // Then
     await expect.element(connectedAccounts()).toBeVisible();
     expect(router.state.location.pathname).toBe("/settings/connected-accounts");
   });
@@ -467,6 +501,7 @@ const ben: CurrentSession = { ...memberSession, email: "ben@example.com" };
 async function openPressed(session: CurrentSession | undefined) {
   const { server } = mailApi([conversation(1)], [listedAccount(1, "work@example.com")]);
   server.session = session;
+  notOffered(server);
   const router = await appRouter("/sign-in?prompt=login", server);
   await render(<RouterProvider router={router} />);
   await expect.element(title("Sign in to amplop")).toBeVisible();
@@ -529,6 +564,42 @@ describe("sign-in where someone is signed in already", () => {
 
       // Then
       await expectMailOf(ben.email);
+    },
+  );
+
+  it.each(
+    steps.flatMap(({ step }) => [
+      { step, answer: "answered", signs: signsIn },
+      { step, answer: "lost", signs: signsInThenLost },
+    ]),
+  )(
+    "shows nothing of the member whose mail this tab had open, after a $step for another account was $answer",
+    async ({ step, signs }) => {
+      // Given Ana's mail, read in this tab, from where a password reset's page
+      // led to sign-in.
+      const api = mailApi([conversation(1)], [listedAccount(1, "work@example.com")]);
+      notOffered(api.server);
+      const router = await appRouter("/", api.server);
+      await render(<RouterProvider router={router} />);
+      await expectMailOf(ana.email);
+      await router.navigate({ to: "/forgot-password" });
+      await userEvent.click(page.getByRole("link", { name: /sign in/i }));
+      await expect.element(title("Sign in to amplop")).toBeVisible();
+      api.conversations = [conversation(2)];
+      const ofAna: string[] = [];
+      watchPage(() => {
+        const text = document.body.textContent;
+        if (/Subject 1|ana@example\.com/.test(text)) ofAna.push(text);
+      });
+
+      // When
+      await sendStep(api.server, step, signs(api.server, ben), ben.email);
+
+      // Then
+      await expect.element(page.getByText("Subject 2")).toBeVisible();
+      await expect.element(page.getByRole("button", { name: ben.email })).toBeVisible();
+      await twoFrames();
+      expect(ofAna).toEqual([]);
     },
   );
 

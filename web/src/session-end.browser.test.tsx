@@ -11,7 +11,6 @@ import {
 } from "@/api/generated/amplop";
 import type {
   ConversationRow,
-  CurrentSession,
   ListedMembers,
   ListedSession,
   ListedSessions,
@@ -26,6 +25,7 @@ import { useUnsentWork } from "@/components/leave-warning";
 import { answerPasswordDialog } from "@/features/identity/test/helpers";
 import { cancelSetup, toCodes, toQr } from "@/features/identity/totp/test/helpers";
 import { refreshNewest } from "@/features/mail/conversations/mail-data";
+import { withoutTwoFactor } from "@/features/identity/totp/text";
 import { appRouter } from "@/test/app-router";
 import { unreadMs } from "@/components/ui/alert-dialog";
 import { fakeClock, type Clock } from "@/test/clock";
@@ -73,12 +73,6 @@ const newCodes: WaitingBackupCodes = {
   expiresAt: "2026-11-02T10:15:00Z",
   token: "replace-token",
 };
-
-/**
- * The session of an administrator without two-factor authentication, whom
- * the app sends to the setup card.
- */
-const setupSession: CurrentSession = { ...adminSession, totpRequired: true };
 
 /**
  * The signed-in browsers, this one alone.
@@ -300,16 +294,6 @@ function holdSignOut(answer = () => new Response(null, { status: noContent })) {
     return answer();
   });
   return { ended, answered };
-}
-
-/**
- * askWithPassword sends the setup card's password, and returns once the card
- * shows the failure.
- */
-async function askWithPassword(): Promise<void> {
-  await userEvent.fill(page.getByLabelText("Password", { exact: true }), "correct horse battery");
-  await userEvent.click(page.getByRole("button", { name: "Continue" }));
-  await expect.element(page.getByRole("alert")).toBeVisible();
 }
 
 /**
@@ -1116,7 +1100,7 @@ describe("an ended session", () => {
     api.server.on("GET", "/api/v0/sessions", () => data(browsers));
     await userEvent.type(page.getByRole("textbox", { name: "Subject" }), "Lunch");
     await router.navigate({ to: "/settings/security" });
-    const state = page.getByText("Anyone who knows your password can sign in.");
+    const state = page.getByText(withoutTwoFactor("member"));
     await expect.element(state).toBeVisible();
 
     // When
@@ -1241,13 +1225,6 @@ describe("an ended session", () => {
       menu: undefined,
       signOut: "Sign out",
     },
-    {
-      place: "on the two-factor setup card",
-      address: "/two-factor-setup",
-      session: setupSession,
-      menu: undefined,
-      signOut: "Not now? Sign out",
-    },
   ])(
     "is not what a Sign out $place says, even when the session was already gone",
     async ({ address, session, menu, signOut }) => {
@@ -1285,14 +1262,6 @@ describe("an ended session", () => {
       signOut: "Sign out",
       ask: (client: QueryClient) => client.refetchQueries({ type: "active" }),
     },
-    {
-      place: "on the two-factor setup card",
-      address: "/two-factor-setup",
-      session: setupSession,
-      menu: undefined,
-      signOut: "Not now? Sign out",
-      ask: askWithPassword,
-    },
   ])(
     "is not what another request finds while a Sign out $place waits, which alone leaves the page",
     async ({ address, session, menu, signOut, ask }) => {
@@ -1322,21 +1291,20 @@ describe("an ended session", () => {
     // Given a Sign out that ended the session, another request that found no
     // session meanwhile, and then the Sign out's answer lost, with that of the
     // look at the session after it.
-    const router = await open("/two-factor-setup", conversation(1), { session: setupSession });
+    const router = await open("/mail/inbox", conversation(1));
     const { ended, answered } = holdSignOut(lose);
-    const signOut = page.getByRole("button", { name: "Not now? Sign out", exact: true });
-    await userEvent.click(signOut);
+    await userEvent.click(page.getByRole("button", { name: "ana@example.com" }));
+    await userEvent.click(page.getByRole("button", { name: "Sign out", exact: true }));
     await ended.promise;
-    await askWithPassword();
+    await router.options.context.queryClient.refetchQueries({ type: "active" });
     // Checked here: sign-in can load slowly, with this page still shown.
-    expect(router.state.location.pathname).toBe("/two-factor-setup");
+    expect(router.state.location.pathname).toBe("/mail/inbox");
     atGateway("GET", "/api/v0/sessions/current", lose);
     answered.resolve();
-    // The button has its name back once the Sign out failed.
-    await expect.element(signOut).toBeVisible();
+    await expect.element(page.getByText("You might still be signed in")).toBeVisible();
 
-    // When the member presses it again.
-    await userEvent.click(signOut);
+    // When the member signs out again.
+    await userEvent.click(page.getByRole("button", { name: "Try again" }));
 
     // Then sign-in opens as after any Sign out.
     await expectSignedOut(router);

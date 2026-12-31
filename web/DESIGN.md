@@ -258,6 +258,7 @@ When a signed-out page's form gives way to a result, e.g. "Check your email", "T
   While amplop starts or updates, a view that waits with no layout around it, and so no banner above, is the updating card (`UpdatingPage`) in place of "Loading...".
   Inside a page, the first load of something whose shape is known, e.g. a list or a section, shows a `Skeleton` that holds its room, and of anything else a spinner with words (`LoadingLine`): a shape that turns out wrong would move the page all the same.
   Both show only after a moment (`pending-delay`), so a quick load shows nothing.
+  A `LoadingLine` that also tells something new shows at once (`isNews`).
   Background re-reads show nothing.
 - **Empty:** words only, the cause and one next step: "Connect your first account" with Connect Gmail, or, with no Google client, "Gmail can't be connected yet" with a next step for whoever reads it (a member asks their administrator; an administrator adds the client); "Nothing in Inbox", also under an account filter, whose header already names the account; "Nothing in Projects", a label by its own name, its parents in the header; "Studio is still syncing. Its mail appears here as it is copied."; "No spam"; "Trash is empty".
 - **Failure:** what failed, that nothing was lost, Try again, a reference for faults.
@@ -354,13 +355,13 @@ A limit of one feature is in that feature's README.
   Reopened by a member who took that for a page that hangs.
 - Text a member starts after they pressed Sign out, while it waits to be sent or for its answer, goes without a question: the question covers what the page holds at the press.
   A mail change pressed then can be dropped.
-  The member menu and the question block the page meanwhile, but Security's button, the setup card's, and a toast's Try again do not, nor does the menu once Back or a resized window takes it away.
+  The member menu and the question block the page meanwhile, but Security's button and a toast's Try again do not, nor does the menu once Back or a resized window takes it away.
   Reopened by a member who lost text or a change that way.
 - A Sign out that waits, or whose answer comes, after someone signed in again in the same browser signs them out too (`beforeSignOut` and `keepalive` in `useSignOut`).
   The newer session stays under "Signed-in browsers" until it expires, though nobody can use it.
   Reopened by a member who met it.
 - A member who presses Sign out and closes the tab before the answer is signed out, but the browser's other tabs aren't told: a signed-in page on screen can show what it holds until it next asks amplop, a mail page at its next check for new mail (`newestEveryMs`), any other with the sidebar at the next check of the accounts (`idleRefresh`), and a page with unsent work stays, under the banner.
-  The two-factor setup card has no such check: it finds out at its next request.
+  The two-factor offer has no such check: it finds out at its next request.
   A Sign out that still waits for the last step of a two-factor setup (`cookieReplacingPaths`) has not been sent yet: closing the tab drops it, and the member might stay signed in.
   Nor has one that waits for mail's changes: the browser asks before it closes the tab, but not on an iPhone, and then the member stays signed in.
   A Sign out that waits because amplop is starting or updating has not been sent yet, or was refused: closing the tab leaves the member signed in.

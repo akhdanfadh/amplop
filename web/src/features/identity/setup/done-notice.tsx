@@ -5,7 +5,7 @@ import { useSetup } from "./gate";
 /**
  * SetupDoneNotice tells the operator who just created the first
  * administrator, in this tab, to remove the setup token. The two-factor
- * setup card and sign-in, where setup leads, show it until the tab reloads.
+ * offer and sign-in, where setup leads, show it until the tab reloads.
  */
 export function SetupDoneNotice(): ReactElement | null {
   const { completedHere } = useSetup();

@@ -1,148 +1,160 @@
-import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useId, useState, type ReactElement } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { useQueryClient } from "@tanstack/react-query";
 import type { CurrentSession } from "@/api/generated/model";
-import type { ApiError } from "@/api/transport";
+import { userMessage, writeFailure } from "@/api/problem";
+import { RequestError } from "@/components/request-error";
+import { LoadingLine } from "@/components/loading-line";
 import { ResultLine } from "@/components/result-line";
 import { SignedOutPage } from "@/components/signed-out-page";
 import { Button } from "@/components/ui/button";
-import { isSessionEnded, resetSession } from "@/api/session";
-import { SignOutError } from "@/features/identity/auth/sign-out-error";
-import type { SignOutFailure } from "@/features/identity/auth/text";
-import { showSignOutFailed, useSignOut } from "@/features/identity/auth/use-sign-out";
 import { SetupDoneNotice } from "@/features/identity/setup/done-notice";
-import { useMounted } from "@/hooks/use-mounted";
 import { useSetupFlow } from "./setup";
-import { changeNotice, setUpName } from "./text";
+import { useStopOffer } from "./show-status";
+import { changeNotice, turnOnName, twoFactorAbout, withoutTwoFactor } from "./text";
 
 /**
- * The card's lead, for the administrator without two-factor authentication
- * the app sends here.
+ * The size of the two links under the card: 24 px for a mouse, the least WCAG
+ * 2.2 allows (2.5.8); a finger gets the 44 px of any button.
  */
-const adminSetupLead =
-  "Administrators sign in with a code from an authenticator app as well as a password.";
+const answerClass = "min-h-6 p-0 font-normal";
 
 /**
- * TwoFactorSetupPage is the setup's steps in a card, with a way to sign out
- * instead; session is the signed-in member's. Finishing, here or elsewhere,
- * opens Security, which says two-factor is on.
+ * TwoFactorSetupPage is the two-factor offer: what the account risks without
+ * it, the setup's steps in a card, and under it the two ways to go on without,
+ * "Not now" and, until the card shows a setup's QR code or its backup codes,
+ * "Don't ask again". session is the signed-in member's; redirect is the address
+ * both open, a path on this site that offerSearch has checked, or none for the
+ * start page. Finishing, here or elsewhere, opens Security, which says
+ * two-factor is on.
  */
-export function TwoFactorSetupPage({ session }: { session: CurrentSession }): ReactElement {
-  const client = useQueryClient();
+export function TwoFactorSetupPage({
+  session,
+  redirect,
+}: {
+  session: CurrentSession;
+  redirect: string | undefined;
+}): ReactElement {
   const navigate = useNavigate();
   const [canceled, setCanceled] = useState(false);
-  // Where the card is going: nowhere yet, into the app once the account is
-  // read afresh, signing out, or gone. Sign out, once pressed, wins over a
-  // finish seen meanwhile, and the card leaves once, so a later answer
-  // cannot send it elsewhere.
-  const exit = useRef<"staying" | "entering" | "signing-out" | "left">("staying");
-  const onPage = useMounted();
 
-  const toSecurity = useCallback(() => {
-    if (exit.current !== "staying" && exit.current !== "entering") return;
-    exit.current = "left";
-    void navigate({
-      to: "/settings/security",
-      state: { twoFactorChange: "on" },
-      replace: true,
-      ignoreBlocker: true,
-    });
-  }, [navigate]);
-
-  // amplop's own 401 to any request here: the session ended, e.g. another
-  // browser signed it out. The session-end rule opens sign-in, which returns
-  // here; the card goes nowhere else. While a Sign out waits, that rule leaves
-  // the page to it (watchSessionEnd), and so does the card.
-  const onError = useCallback((err: ApiError) => {
-    if (isSessionEnded(err) && exit.current !== "signing-out") exit.current = "left";
-  }, []);
-  const signOut = useSignOut({
-    onStart: () => {
-      exit.current = "signing-out";
-    },
-    onStayed: () => {
-      exit.current = "staying";
-    },
-    onFailed: () => {
-      exit.current = "staying";
-    },
-  });
-
-  const { stage, content, isOff } = useSetupFlow({
+  const toSecurity = useCallback(
+    () =>
+      void navigate({
+        to: "/settings/security",
+        state: { twoFactorChange: "on" },
+        replace: true,
+        ignoreBlocker: true,
+      }),
+    [navigate],
+  );
+  const stop = useStopOffer();
+  const riskId = useId();
+  const canceledId = useId();
+  const { stage, step, content, isOff, finished, news } = useSetupFlow({
     email: session.email,
-    onError,
+    verified: session.emailVerified,
+    // Whoever goes on with a setup stays: an earlier "Don't ask again" still
+    // saves, but what its press would do next, going on, is dropped.
+    onStep: stop.reset,
     onFinished: toSecurity,
     onCanceled: () => setCanceled(true),
+    // It is a question first, also after a setup that ended: the title, read
+    // with what happened or else the risk, comes before the field, whose
+    // keyboard would cover half the card on a phone.
+    opensAtTitle: true,
   });
   // A setup shown after a cancel, started here or in another tab, makes the
   // cancel old news. Set while rendering, as React's "Adjusting some state
   // when a prop changes" does.
   if (canceled && (stage === "qr" || stage === "codes")) setCanceled(false);
-  // The failed Sign out the toast says, over Security, where the card goes once
-  // two-factor is on. Kept, since the reads before it leaves change the stage
-  // again, and the card would then say it too.
-  const [toasted, setToasted] = useState<SignOutFailure>();
-  if (stage === "done" && signOut.failure !== toasted) setToasted(signOut.failure);
 
-  // Turned on elsewhere, e.g. in another tab, or by a finish whose answer
-  // was lost. The cached session still says two-factor is not on, which would
-  // send the app's guard straight back here, so what describes the
-  // session is read afresh first. A card gone meanwhile goes nowhere.
-  // Run again also as a Sign out ends: onStayed and onFailed only set a ref,
-  // which draws nothing.
+  // Turned on elsewhere, e.g. in another tab, or by a finish whose answer was
+  // lost.
   useEffect(() => {
-    if (stage !== "done" || exit.current !== "staying") return;
-    if (signOut.failure) showSignOutFailed(signOut.failure);
-    // Set before the reads, which change the stage and run this again.
-    exit.current = "entering";
-    void resetSession(client).then(() => {
-      if (onPage()) toSecurity();
-    });
-  }, [stage, signOut.isPending, signOut.failure, client, toSecurity, onPage]);
+    if (stage === "done") toSecurity();
+  }, [stage, toSecurity]);
+
+  // Until the card shows a setup's QR code or its backup codes, it offers one.
+  // After that the risk is no news, and "Don't ask again" would contradict it.
+  const offers = stage !== "qr" && stage !== "codes" && stage !== "done";
+  const saysCanceled = canceled && isOff;
+  // Replaced, so Back does not lead to the offer again.
+  const goOn = () => navigate({ href: redirect ?? "/", replace: true });
 
   return (
     <SignedOutPage
       // A non-breaking hyphen keeps "two-factor" whole where the title
       // wraps in the narrow card.
-      title={setUpName.replace("-", "\u2011")}
-      // The account signed in, which Sign out under the card ends.
+      title={turnOnName.replace("-", "\u2011")}
+      // The account signed in, which the offer is about.
       address={session.email}
-      lead={adminSetupLead}
-      step={stage}
+      lead={twoFactorAbout}
+      // Not stage alone: the password asked anew, e.g. for a setup from another
+      // tab, is a new form, and the title takes the keyboard its old one had.
+      step={step}
+      // What happened alone: the risk's "it" would mean the app's entry after it.
+      // Once a setup runs none of them is there, and the title reads alone.
+      describedBy={saysCanceled ? canceledId : (news ?? riskId)}
       after={
-        <div className="flex flex-col items-center gap-2 text-center text-sm text-muted-foreground">
-          {/* The question is part of the button, so the whole line gives way to
-              what the button says while it waits. */}
-          <Button
-            type="button"
-            variant="link"
-            // 24 px for a mouse, the least WCAG 2.2 allows (2.5.8); a finger
-            // gets the 44 px of any link on a line of its own.
-            className="min-h-6 p-0 font-normal no-underline"
-            // Pending, not disabled: it keeps focus, so a failed sign-out
-            // can be tried again with Enter.
-            isPending={signOut.isPending}
-            working="Signing out..."
-            onPress={() => void signOut.press()}
-          >
-            {/* One element, or the button's gap would replace the space. */}
-            <span>
-              <span className="text-muted-foreground">Not now?</span>{" "}
-              <span className="underline group-hover/button:decoration-2">Sign out</span>
-            </span>
-          </Button>
-          <SignOutError failure={signOut.failure === toasted ? undefined : signOut.failure} />
-          {signOut.question}
-        </div>
+        stage !== "done" && (
+          <div className="flex flex-col items-center gap-3 text-center text-sm">
+            <div className="flex flex-wrap justify-center gap-x-8 gap-y-1">
+              <Button
+                type="button"
+                variant="link"
+                className={answerClass}
+                // Security is opening, and says that it is on.
+                isDisabled={finished}
+                onPress={() => void goOn()}
+              >
+                Not now
+              </Button>
+              {offers && (
+                <Button
+                  type="button"
+                  variant="link"
+                  className={answerClass}
+                  isPending={stop.isPending}
+                  working="Saving..."
+                  // Only while the card is there: "Not now", pressed meanwhile,
+                  // has gone on already.
+                  onPress={() => stop.mutate(undefined, { onSuccess: () => void goOn() })}
+                >
+                  Don&apos;t ask again
+                </Button>
+              )}
+            </div>
+            {offers && (
+              <>
+                <RequestError {...writeFailure(stop.error, userMessage)} className="text-left" />
+                <p className="text-muted-foreground">
+                  You can still turn it on in Security at any time.
+                </p>
+              </>
+            )}
+          </div>
+        )
       }
     >
+      {/* First, since its "it" is the two-factor authentication of the lead. */}
+      {offers && (
+        <p id={riskId} className="text-sm">
+          {withoutTwoFactor(session.role)}
+        </p>
+      )}
       <SetupDoneNotice />
       {/* Not while a setup from another tab runs: the authenticator app
           must keep that one's entry. */}
       <ResultLine tone={changeNotice.canceled.tone}>
-        {canceled && isOff && changeNotice.canceled.text}
+        {saysCanceled && <span id={canceledId}>{changeNotice.canceled.text}</span>}
       </ResultLine>
-      {content}
+      {stage === "done" ? (
+        <div className="text-sm">
+          <LoadingLine isNews>Two-factor authentication is on. Opening Security...</LoadingLine>
+        </div>
+      ) : (
+        content
+      )}
     </SignedOutPage>
   );
 }

@@ -63,7 +63,10 @@ describe("mailPage", () => {
   });
 
   it("is nothing for a page outside mail, which the frame sees as it leaves", async () => {
-    const router = await appRouter("/settings/security", fakeServer(memberSession));
+    const server = fakeServer(memberSession);
+    // What Security reads before it draws.
+    server.on("GET", "/api/v0/totp", () => data(twoFactorOff));
+    const router = await appRouter("/settings/security", server);
     expect(pageOf(router)).toBeUndefined();
   });
 

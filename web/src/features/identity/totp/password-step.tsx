@@ -1,4 +1,4 @@
-import { useRef, type ReactElement } from "react";
+import { useRef, type ReactElement, type ReactNode } from "react";
 import type { PasswordProof } from "@/api/generated/model";
 import type { ApiError } from "@/api/transport";
 import type { FormMutation } from "@/components/form/request";
@@ -10,8 +10,8 @@ import { useStepFocus } from "./use-step-focus";
  * shows, e.g. the setup's QR code: a session cookie alone must not reveal
  * it. lead says why, as the field's description, so a screen reader reads
  * it with the field that takes focus. later says that the page showed
- * something before it (useStepFocus). The other props are as PasswordForm
- * takes them.
+ * something before it, and focusStays that the keyboard stays where the page
+ * put it (useStepFocus). The other props are as PasswordForm takes them.
  */
 export function PasswordStep<TData>({
   email,
@@ -19,15 +19,17 @@ export function PasswordStep<TData>({
   notice,
   lead,
   later,
+  focusStays = false,
   mutation,
   onDone,
   onRefused,
 }: {
   email: string;
   label: string;
-  notice?: string | undefined;
+  notice?: ReactNode;
   lead: string;
   later: boolean;
+  focusStays?: boolean;
   mutation: FormMutation<TData, { data: PasswordProof }>;
   onDone: (data: TData) => void;
   onRefused?: (err: ApiError) => void;
@@ -35,7 +37,7 @@ export function PasswordStep<TData>({
   const fieldsRef = useRef<HTMLDivElement>(null);
 
   // The password is what the step wants, so typing it works at once.
-  useStepFocus(() => fieldsRef.current?.querySelector("input"), { later });
+  useStepFocus(() => fieldsRef.current?.querySelector("input"), { later, focusStays });
 
   return (
     <PasswordForm

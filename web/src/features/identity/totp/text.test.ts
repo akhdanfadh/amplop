@@ -1,7 +1,22 @@
 import { describe, expect, it } from "vite-plus/test";
 import { ApiError } from "@/api/transport";
 import { clockTime } from "@/lib/datetime";
-import { codesLeft, leaveText, savedErrorMessage, signOutText } from "./text";
+import { codesLeft, leaveText, savedErrorMessage, signOutText, withoutTwoFactor } from "./text";
+
+describe("withoutTwoFactor", () => {
+  it.each([
+    {
+      role: "member",
+      risk: "Without it, anyone who knows your password can sign in and read your mail.",
+    },
+    {
+      role: "admin",
+      risk: "Without it, anyone who knows your password can sign in and read your mail. As you're an administrator, they could also send members' password reset links to themselves, and read the mail of every member without two-factor authentication.",
+    },
+  ] as const)("says what a role of $role risks", ({ role, risk }) => {
+    expect(withoutTwoFactor(role)).toBe(risk);
+  });
+});
 
 describe("codesLeft", () => {
   it.each([
