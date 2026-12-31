@@ -1074,3 +1074,25 @@ describe("sign-in with a password that a restore expired", () => {
     expect(page.getByText(reason).query()).toBeNull();
   });
 });
+
+describe('"Forgot password?" at sign-in', () => {
+  it.each([
+    { typed: "ana@example.com", name: "the address typed at sign-in" },
+    // What cannot be an address yet comes along too, to be mended there.
+    { typed: "ana@", name: "an address typed by half" },
+    { typed: "", name: "nothing where nothing was typed" },
+  ])("opens the page that sends a link with $name", async ({ typed }) => {
+    // Given
+    const router = await appRouter("/sign-in");
+    await render(<RouterProvider router={router} />);
+    await userEvent.fill(addressField(), typed);
+
+    // When
+    await userEvent.click(page.getByRole("link", { name: "Forgot password?" }));
+
+    // Then: nobody's password is known to have expired.
+    await expect.element(page.getByText(usualResetLead)).toBeVisible();
+    await expect.element(addressField()).toHaveValue(typed);
+    expect(router.state.location.href).toBe("/forgot-password");
+  });
+});

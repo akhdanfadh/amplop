@@ -40,9 +40,11 @@ const expiredPasswordLead =
 export function ForgotPasswordPage(): ReactElement {
   // Set by sign-in, for a password that has expired.
   const expiredEmail = useLocation({ select: (location) => location.state.passwordExpiredEmail });
+  // Set by sign-in's "Forgot password?", which gives no reason to show.
+  const typedEmail = useLocation({ select: (location) => location.state.forgotPasswordEmail });
   const [shown, setShown] = useState<AskForLinkShown>({
     step: "form",
-    email: expiredEmail ?? "",
+    email: expiredEmail ?? typedEmail ?? "",
     turn: "first",
   });
   const ask = useRequestPasswordResetLink({ mutation: { gcTime: 0 } });

@@ -128,6 +128,11 @@ declare module "@tanstack/react-router" {
      */
     passwordExpiredEmail?: string;
     /**
+     * What sign-in's email field held as "Forgot password?" was pressed,
+     * for that page to fill in.
+     */
+    forgotPasswordEmail?: string;
+    /**
      * A conversation opened from its list's row, so the entry before it
      * is that list.
      */

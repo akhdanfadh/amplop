@@ -27,7 +27,8 @@ const passwordExpiredType: ProblemType = "/api/v0/problems/password-expired";
  * to the page. onDone opens the next page and returns once it shows; the form
  * waits until then. onCodeRequired gets the address typed, and so does
  * onPasswordExpired, for a password that has expired, which opens the page
- * that replaces it and returns as onDone does.
+ * that replaces it and returns as onDone does. "Forgot password?" hands on
+ * whatever the email field holds, so it isn't typed twice.
  */
 export function SignInForm({
   email = "",
@@ -117,7 +118,12 @@ export function SignInForm({
                 label="Password"
                 autoComplete="current-password"
                 labelAction={
-                  <Link to="/forgot-password" className={smallLinkClass}>
+                  <Link
+                    to="/forgot-password"
+                    // A function, so the field is read as the link is pressed.
+                    state={() => ({ forgotPasswordEmail: form.state.values.email })}
+                    className={smallLinkClass}
+                  >
                     Forgot password?
                   </Link>
                 }
