@@ -55,6 +55,8 @@ The session check and the code step refuse a deactivated account, though deactiv
 It matters only when `deactivated_at` is set straight in the database.
 Such a write ends nothing, so the account's sessions work again once it is undone, also in a browser where the member pressed Sign out meanwhile: that is refused before it ends the session, and the browser keeps its cookie.
 
-The session check also refuses a member while amplop is under maintenance, though a restore already ends every session and every unfinished sign-in ([`current.go`](current.go) says which one can still exist).
-The session's row stays, so it works again once maintenance ends.
-The code step does not look at maintenance: only a password step that let the member in gives a challenge.
+While amplop is under maintenance, the session check gives a member's session the lowest level a session can have, `access.Session`: it may ask who is signed in and sign out, and nothing else.
+Every other operation that needs a session answers it 403 `session-on-hold`, not 401, but for one tagged Redirects, since the session stays and works again once maintenance ends.
+The rejected choice was a 401: the web takes one for the end of the session, and would throw away what the member typed.
+The code step does not look at maintenance.
+A member who was at it as maintenance started gets such a session, and goes on from it afterwards without signing in again.

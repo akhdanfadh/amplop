@@ -10,6 +10,8 @@ export const ResponseCurrentSession = zod.object({
   "data": zod.object({
   "email": zod.string(),
   "emailVerified": zod.boolean().describe('Whether the account proved control of its email address with a verification link.'),
+  "keptOut": zod.boolean().describe('Whether maintenance keeps this account out: the session stays, and until maintenance ends it can only call Get Current Session and Sign Out.'),
+  "maintenanceReason": zod.union([zod.literal('by-hand'),zod.literal('restore'),zod.literal(null)]).nullable().describe('Why amplop is under maintenance; null while it is not. restore is a maintenance that a recorded restore started, until its first end.'),
   "role": zod.enum(['member', 'admin']),
   "underMaintenance": zod.boolean().describe('Whether amplop is under maintenance: only administrators can then use it.')
 })

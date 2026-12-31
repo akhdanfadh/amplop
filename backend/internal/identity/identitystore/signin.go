@@ -36,13 +36,13 @@ func (db *DB) StartSignIn(ctx context.Context, userID memberid.ID, update func(s
 			return err
 		}
 		// Without a lock: see [maintenance.Service.CheckEnded].
-		active, err := queries.ReadMaintenance(ctx)
+		row, err := queries.ReadMaintenance(ctx)
 		if err != nil {
 			return fmt.Errorf("read maintenance: %w", err)
 		}
 		next, err := update(session.SignInState{
 			PasswordHash: passwordhash.From(hash), Role: user.Role, Factor: factor, Deactivated: user.DeactivatedAt != nil,
-			UnderMaintenance: active,
+			UnderMaintenance: row.Active,
 		})
 		if err != nil {
 			return err

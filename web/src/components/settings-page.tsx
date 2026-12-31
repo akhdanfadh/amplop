@@ -85,10 +85,11 @@ export function SettingsPage({
 /**
  * SettingsSection is one section of a SettingsPage: the heading and about, one
  * sentence on what the section is for, on the left, and the controls on the
- * right. The left stays in sight while longer controls scroll. layout "stacked"
- * puts it over the controls so they get the whole width, e.g. for a step with a
- * QR code, and it then stays at the top, unless large text or a low window
- * leaves too little room; below 512 px of page every section stacks. home
+ * right. A section whose heading says it needs no about. The left stays in
+ * sight while longer controls scroll. layout "stacked" puts it over the
+ * controls so they get the whole width, e.g. for a step with a QR code, and it
+ * then stays at the top, unless large text or a low window leaves too little
+ * room; below 512 px of page every section stacks. home
  * returns what takes focus when a control of the section goes, e.g. the button
  * that opened a form; else, or while that can't take focus, its heading does.
  */
@@ -100,7 +101,7 @@ export function SettingsSection({
   children,
 }: {
   title: string;
-  about: string;
+  about?: string;
   layout?: "columns" | "stacked";
   home?: () => HTMLElement | null;
   children: ReactNode;
@@ -144,7 +145,7 @@ export function SettingsSection({
         <h2 id={id} ref={heading} tabIndex={-1} className="font-semibold">
           {title}
         </h2>
-        <p className="text-sm text-pretty text-muted-foreground">{about}</p>
+        {about && <p className="text-sm text-pretty text-muted-foreground">{about}</p>}
       </div>
       <div
         className={cn(

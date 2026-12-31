@@ -10,8 +10,8 @@ export const saveMaintenanceBodyCurrentPasswordMax = 128;
 
 
 export const SaveMaintenanceBody = zod.object({
-  "currentPassword": zod.string().max(saveMaintenanceBodyCurrentPasswordMax).optional().describe('The account\'s current password. Needed to end maintenance after a restore. Every end checks a given one, and a wrong one counts toward the sign-in limits.'),
-  "underMaintenance": zod.literal(false).describe('Always false, which ends maintenance: only a restore starts it.')
+  "currentPassword": zod.string().max(saveMaintenanceBodyCurrentPasswordMax).describe('The account\'s current password.'),
+  "underMaintenance": zod.boolean().describe('True starts maintenance, false ends it.')
 })
 
 export type SaveMaintenanceBody = zod.input<typeof SaveMaintenanceBody>;

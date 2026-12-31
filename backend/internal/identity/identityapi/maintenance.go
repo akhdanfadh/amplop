@@ -60,18 +60,20 @@ func (h maintenanceHandler) handleGetMaintenance(ctx context.Context, _ *struct{
 
 // newMaintenanceState is the save request body.
 type newMaintenanceState struct {
-	UnderMaintenance bool               `json:"underMaintenance" enum:"false" doc:"Always false, which ends maintenance: only a restore starts it."`
-	CurrentPassword  httpapi.SecretText `json:"currentPassword,omitempty" writeOnly:"true" maxLength:"128" doc:"The account's current password. Needed to end maintenance after a restore. Every end checks a given one, and a wrong one counts toward the sign-in limits."`
+	UnderMaintenance bool `json:"underMaintenance" doc:"True starts maintenance, false ends it."`
+	PasswordProof
 }
 
 func registerSaveMaintenance(api *httpapi.API, handler maintenanceHandler) {
 	huma.Register(api.Admin(), huma.Operation{
-		OperationID:   "saveMaintenance",
-		Method:        http.MethodPut,
-		Path:          maintenancePath,
-		Summary:       "Save Maintenance",
-		Tags:          []string{tagMaintenance},
-		Description:   "Ends maintenance. When amplop is not under maintenance, it changes and records nothing. An end is recorded in the audit log.",
+		OperationID: "saveMaintenance",
+		Method:      http.MethodPut,
+		Path:        maintenancePath,
+		Summary:     "Save Maintenance",
+		Tags:        []string{tagMaintenance},
+		Description: "Starts or ends maintenance. During it only administrators can use amplop, and background work goes on; a member's session stays, and works again once maintenance ends. " +
+			"Each request checks the account's password, also one that changes nothing, and wrong passwords count toward the sign-in limits. " +
+			"A value that amplop is at already changes and records nothing, so a start leaves a restore's maintenance as it is. Each start and each end is recorded in the audit log.",
 		DefaultStatus: http.StatusNoContent,
 		Responses:     saveMaintenanceResponses(api),
 	}, handler.handleSaveMaintenance)
@@ -80,18 +82,15 @@ func registerSaveMaintenance(api *httpapi.API, handler maintenanceHandler) {
 func (h maintenanceHandler) handleSaveMaintenance(ctx context.Context, in *passwordProofInput[newMaintenanceState]) (*struct{}, error) {
 	// The actor is the checked session's account, never a request value.
 	actorID := currentFrom(ctx).Identity.User.ID
-	// 1. Check a given password before the end takes its lock: the hash is
-	// slow.
-	var proven bool
-	if password := in.Body.CurrentPassword.Text; !password.IsZero() {
-		if err := verifyPasswordProof(ctx, h.sessions, password, in.addr); err != nil {
-			return nil, err
-		}
-		proven = true
+	// Before either, so the request alone says that the password is read, and
+	// the slow hash runs under no lock.
+	if err := verifyPasswordProof(ctx, h.sessions, in.Body.CurrentPassword.Text, in.addr); err != nil {
+		return nil, err
 	}
-	// 2. End under the lock, which reads whether amplop is under maintenance
-	// now, and so whether this end needed the password.
-	return nil, passwordProblem(h.service.End(ctx, actorID, proven))
+	if in.Body.UnderMaintenance {
+		return nil, h.service.Start(ctx, actorID)
+	}
+	return nil, h.service.End(ctx, actorID)
 }
 
 func saveMaintenanceResponses(api *httpapi.API) map[string]*huma.Response {

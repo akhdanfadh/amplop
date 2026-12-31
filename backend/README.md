@@ -801,8 +801,11 @@ Cross-site protection always allows these methods; use write methods for actions
 
 Access checks run as Huma group middleware, which runs on every operation
 of its group. Register an operation on the group of its access level:
-`Public()` for public operations, `Member()` for any valid session, or
-`Admin()` for administrators. The group gives the operation its level
+`Public()` for public operations, `Member()` for the session of anyone who
+may use amplop now, or `Admin()` for administrators. `Session()`, between
+the first two, also takes a session that maintenance keeps out: only Get
+Current Session and Sign Out are on it, and such a session gets a 403
+`session-on-hold` everywhere above it. The group gives the operation its level
 (`access.Public` and the others, in `internal/util/access`) and, beyond
 `Public`, the session cookie's security requirement. The kit asks identity's
 checker whether the session may call the operation; each request's context
@@ -1068,16 +1071,18 @@ into `AMPLOP_DATABASE_URL` and `AMPLOP_DATABASE_PASSWORD`.
 In PostgreSQL's `pg_stat_activity`, a copy's own connections show as
 `amplop` and its role, then, for a copy that runs jobs, its
 `AMPLOP_WORKER_NAME`, e.g. `amplop api` or `amplop all worker`;
-`migrate`'s, `record-restore`'s, `end-maintenance`'s, `recover-admin`'s, and
-`clear-limits`'s show as `amplop migrate`, `amplop record-restore`,
-`amplop end-maintenance`, `amplop recover-admin`, and `amplop clear-limits`. A
-copy that updates the database at its start shows as `amplop migrate` too,
-and so does the seeding tool's update. A copy's DBOS client's connections
-show as the copy's own name and `dbos client`, e.g.
+`migrate`'s, `record-restore`'s, `start-maintenance`'s, `end-maintenance`'s,
+`recover-admin`'s, and `clear-limits`'s show as `amplop migrate`,
+`amplop record-restore`, `amplop start-maintenance`,
+`amplop end-maintenance`, `amplop recover-admin`, and
+`amplop clear-limits`. A copy that updates the database at its start shows
+as `amplop migrate` too, and so does the seeding tool's update. A copy's
+DBOS client's connections show as the copy's own name and `dbos client`, e.g.
 `amplop api dbos client` or `amplop all worker dbos client`, and its DBOS
 worker's, in a copy that runs jobs, as the same and `dbos worker`, e.g.
-`amplop all worker dbos worker`; `end-maintenance`'s, `recover-admin`'s, and
-`rebuild-search`'s show as `amplop end-maintenance dbos client`,
+`amplop all worker dbos worker`; `start-maintenance`'s, `end-maintenance`'s,
+`recover-admin`'s, and `rebuild-search`'s show as
+`amplop start-maintenance dbos client`, `amplop end-maintenance dbos client`,
 `amplop recover-admin dbos client`, and
 `amplop rebuild-search dbos client`. The connection that holds a copy's
 [lock on its name](#which-worker-resumes-what) shows as `amplop name-lock`
@@ -1517,12 +1522,12 @@ reconnect included), `cancelled`, `gmail-not-granted`,
 service not enabled", e.g. for a Workspace account without Gmail),
 `already-connected`, `different-account` (a reconnect to another Google
 account), `expired` (a state unknown, used, expired, or from another
-session), and `failed`. A `failed` outcome logs `gmail connect failed`,
-but for a missing Google client, at the level the same failure has
-elsewhere, with an error holding no code, token, or query string; the
-request log records only the path. The callback operation's tag,
-`Redirects`, keeps it out of the web app's generated client: a call from
-the page would use up a state.
+session, or maintenance started meanwhile), and `failed`. A `failed`
+outcome logs `gmail connect failed`, but for a missing Google client, at
+the level the same failure has elsewhere, with an error holding no code,
+token, or query string; the request log records only the path. The
+callback operation's tag, `Redirects`, keeps it out of the web app's
+generated client: a call from the page would use up a state.
 
 ### Disconnecting
 
@@ -2347,7 +2352,8 @@ every feature of the area, for `server` to mount.
   Google client, one that needs Gmail refuses what needs it.
   `identity.RecoverAdmin` builds administrator recovery alone, from the
   pool and the job client, and runs `recover-admin` in `identitycli`, and
-  `identity.EndMaintenance` maintenance alone, for `end-maintenance`.
+  `identity.StartMaintenance` and `identity.EndMaintenance` maintenance
+  alone, for `start-maintenance` and `end-maintenance`.
 - `server` runs a copy of amplop in a role. `Run` takes its settings,
   clock, logger, and listener as values, answers that the copy is not
   ready, updates the database, takes the copy lock, opens the database,
@@ -2364,12 +2370,12 @@ every feature of the area, for `server` to mount.
   export-openapi` and the server tests' spec. `RecoverAdmin` opens the
   database and the job client for `recover-admin` and runs identity's
   recovery on the console it is handed, for the command and the server
-  tests alike. `EndMaintenance` opens the same two for `end-maintenance` and
-  says what the end did. `ClearLimits` empties the table of attempts for
-  `clear-limits` and records that in the audit log. `Migrate` updates
-  the database with both areas' steps after a restore, for `amplop
-  migrate` and a copy's start, and `RecordRestore` records a restore for
-  `record-restore`.
+  tests alike. `StartMaintenance` and `EndMaintenance` open the same two for
+  `start-maintenance` and `end-maintenance` and say what they did.
+  `ClearLimits` empties the table of attempts for `clear-limits` and
+  records that in the audit log. `Migrate` updates the database with both
+  areas' steps after a restore, for `amplop migrate` and a copy's start,
+  and `RecordRestore` records a restore for `record-restore`.
 - `config` reads the settings from environment variables, or from any
   lookup a test passes to `config.Parse`. It fills the settings no
   variable sets with amplop's values, e.g. the search index's prefix. It
@@ -2377,9 +2383,9 @@ every feature of the area, for `server` to mount.
   `sensitive.Text`.
 - `cmd/amplop` is the command line: it reads the settings, takes the
   port, and calls `server` for `amplop start`, for `migrate`, for
-  `record-restore`, for `end-maintenance`, for `clear-limits`, and for
-  `recover-admin`, where it keeps only the terminal's echo; the other
-  commands live there.
+  `record-restore`, for `start-maintenance`, for `end-maintenance`, for
+  `clear-limits`, and for `recover-admin`, where it keeps only the
+  terminal's echo; the other commands live there.
 - `internal/seed` makes the made-up members and mail to measure on, and
   writes them through both areas' stores. `cmd/amplop-seed` is its command
   line. Neither ships.

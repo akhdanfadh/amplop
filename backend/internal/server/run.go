@@ -1,9 +1,10 @@
 // Package server runs amplop: [Run] runs one process, a copy, in a role,
 // which answers the API and serves the web app, runs background work, or
 // does both. [Migrate] updates the database, for a copy's start and for amplop
-// migrate. [RecordRestore] runs amplop record-restore, [EndMaintenance] amplop
-// end-maintenance, [RecoverAdmin] amplop recover-admin on a console it is
-// handed, and [ClearLimits] amplop clear-limits.
+// migrate. [RecordRestore] runs amplop record-restore, [StartMaintenance] amplop
+// start-maintenance, [EndMaintenance] amplop end-maintenance, [RecoverAdmin]
+// amplop recover-admin on a console it is handed, and [ClearLimits] amplop
+// clear-limits.
 //
 // DESIGN: Run takes its settings, clock, logger, and listener as values,
 // and amplop's code under it reads the process's environment only to

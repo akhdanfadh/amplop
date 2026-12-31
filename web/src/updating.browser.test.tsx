@@ -22,13 +22,7 @@ import { buildRouter } from "@/router";
 import { appRouter } from "@/test/app-router";
 import { fakeClock, seconds, type Clock } from "@/test/clock";
 import { boxOf } from "@/test/layout";
-import {
-  conversation,
-  listedAccount,
-  mailApi,
-  outgoingMessage,
-  type MailApi,
-} from "@/test/mail-api";
+import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
 import { ownSignOut } from "@/test/own-sign-out";
 import { rememberQueryClient } from "@/test/query-client";
 import {
@@ -45,6 +39,7 @@ import {
   type Copy,
 } from "@/test/server";
 import { tell } from "@/test/tell";
+import { takesMessages, typeMessage } from "@/test/typed-message";
 import { doubleTextSize } from "@/test/text-size";
 import { fullSize, phoneSize } from "@/test/viewport";
 
@@ -230,7 +225,9 @@ describe("an open page while amplop updates", () => {
 
     // Then
     for (const words of seen) {
-      expect(words).toContain("amplop is starting or updating, so");
+      expect(words).toContain(
+        "amplop is starting or updating, so nothing can be loaded or saved. Keep this tab open, and you can go on from here once it's ready.",
+      );
       expect(words).toContain("Subject 2");
       expect(words).not.toMatch(failureWords);
     }
@@ -241,8 +238,18 @@ describe("an open page while amplop updates", () => {
   });
 
   it.each([
-    { stage: "takes over 5 minutes", state: "updating", words: /^amplop is taking longer/u },
-    { stage: "is not heard of for 5 minutes", state: "gone", words: /^amplop isn't answering/u },
+    {
+      stage: "takes over 5 minutes",
+      state: "updating",
+      words:
+        "amplop is taking longer than usual to start or update, so nothing can be loaded or saved. Ask your administrator to check amplop's log, and keep this tab open: you can go on from here once it's ready.",
+    },
+    {
+      stage: "is not heard of for 5 minutes",
+      state: "gone",
+      words:
+        "amplop isn't answering, so nothing can be loaded or saved. Ask your administrator to check amplop's log, and keep this tab open: you can go on from here once it's ready.",
+    },
   ] as const)("says when amplop $stage", async ({ state, words }) => {
     // Given
     const { clock, copy } = await open(inbox);
@@ -254,8 +261,7 @@ describe("an open page while amplop updates", () => {
     await seconds(clock, 2);
 
     // Then
-    await expect.element(banner()).toMatchTextContent(words);
-    await expect.element(banner()).toMatchTextContent(/Ask your administrator/u);
+    await expect.element(banner()).toHaveTextContent(words);
   });
 
   it.each([
@@ -280,7 +286,12 @@ describe("an open page while amplop updates", () => {
   it("puts the banner over those for syncing stopped, maintenance, a change of system email, and the setup still owed", async () => {
     // Given an administrator whose address is not verified, and whose amplop no
     // longer syncs, is under maintenance, and had its system email changed.
-    const api = serve({ ...adminSession, emailVerified: false, underMaintenance: true });
+    const api = serve({
+      ...adminSession,
+      emailVerified: false,
+      underMaintenance: true,
+      maintenanceReason: "restore",
+    });
     api.server.on("GET", "/api/v0/connected-accounts", () =>
       data({ accounts: api.accounts, syncStopped: true }),
     );
@@ -623,7 +634,7 @@ describe("an open page while amplop updates", () => {
     await tell("changed");
     await clock.advance(longMs);
     await seconds(clock, 2);
-    const last = page.getByText(/continues by itself when amplop is ready\.$/u);
+    const last = page.getByText(/amplop loads once it's ready\.$/u);
     await expect.element(last).toBeVisible();
     await expect.element(last).not.toBeInViewport({ ratio: 1 });
 
@@ -701,6 +712,11 @@ describe("a page loaded while amplop updates", () => {
     const card = title("amplop is starting or updating");
     await expect.element(card).toBeVisible();
     await expect.element(card).toHaveFocus();
+    await expect
+      .element(
+        page.getByText("Keep this tab open, and amplop loads once it's ready.", { exact: true }),
+      )
+      .toBeVisible();
     expect(page.getByRole("heading").elements()).toHaveLength(1);
     expect(banner().query()).toBeNull();
     copy.state = "ready";
@@ -714,11 +730,17 @@ describe("a page loaded while amplop updates", () => {
       stage: "takes over 5 minutes",
       state: "updating",
       words: "amplop is taking longer than usual",
+      lead: "It's still starting or updating. Ask your administrator to check amplop's log. Keep this tab open, and amplop loads once it's ready.",
     },
-    { stage: "is not heard of for 5 minutes", state: "gone", words: "amplop isn't answering" },
+    {
+      stage: "is not heard of for 5 minutes",
+      state: "gone",
+      words: "amplop isn't answering",
+      lead: "Ask your administrator to check amplop's log. Keep this tab open, and amplop loads once it's ready.",
+    },
   ] as const)(
     "says when amplop $stage, and moves focus to the new title",
-    async ({ state, words }) => {
+    async ({ state, words, lead }) => {
       // Given
       const { clock, copy } = await openFresh(inbox);
       await seconds(clock, 3);
@@ -732,7 +754,7 @@ describe("a page loaded while amplop updates", () => {
       // Then
       await expect.element(title(words)).toHaveFocus();
       expect(document.title).toBe(`${words} - amplop`);
-      await expect.element(page.getByText(/Ask your administrator/u)).toBeVisible();
+      await expect.element(page.getByText(lead, { exact: true })).toBeVisible();
     },
   );
 });
@@ -753,19 +775,9 @@ async function openNewLabel() {
  */
 async function openTyped(size = fullSize) {
   const api = serve();
-  const saved = outgoingMessage({
-    status: "sent",
-    sentAt: "2026-11-16T08:00:01Z",
-    outstanding: false,
-  });
-  api.server.on("GET", "/api/v0/outgoing-messages", () => data({ messages: [] }));
-  api.server.on("POST", "/api/v0/outgoing-messages", () => data(saved, 201));
-  api.server.on("GET", "/api/v0/outgoing-messages/{id}", () => data(saved));
+  takesMessages(api.server);
   const opened = await open("/compose", api, size);
-  await userEvent.click(button("Choose an account From"));
-  await userEvent.click(page.getByRole("option", { name: "ana@example.com" }));
-  await userEvent.type(page.getByRole("textbox", { name: "To" }), "ben@example.com,");
-  await userEvent.type(page.getByRole("textbox", { name: "Subject" }), "Lunch");
+  await typeMessage();
   return opened;
 }
 

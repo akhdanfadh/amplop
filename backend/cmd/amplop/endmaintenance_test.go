@@ -22,7 +22,7 @@ func TestEndMaintenance(t *testing.T) {
 	conn, err := pgx.Connect(t.Context(), url)
 	require.NoError(t, err)
 	defer conn.Close(t.Context())
-	_, err = conn.Exec(t.Context(), "UPDATE maintenance SET active = true")
+	_, err = conn.Exec(t.Context(), "UPDATE maintenance SET active = true, reason = 'by-hand'")
 	require.NoError(t, err)
 	command := exec.CommandContext(t.Context(), os.Args[0], "end-maintenance")
 	command.Env = append(os.Environ(), runMainEnv+"=1",

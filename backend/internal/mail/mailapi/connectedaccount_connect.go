@@ -169,7 +169,8 @@ func registerFinishGoogleConnect(api *httpapi.API, handler connectedAccountHandl
 		Tags:        []string{httpapi.TagRedirects},
 		Description: "Google sends the browser here after its consent page; clients never call it. " +
 			"It saves the connected account and redirects to the web app's /connected-accounts page, whose outcome parameter is a " +
-			connectOutcomeSchemaName + ". Every outcome of the connection redirects there, whether the member agreed or cancelled, the state was used or unknown, the session is missing or ended, or amplop failed; a request that is not a page load gets a problem instead. A copy that is not ready answers the page load with a page that loads the address again once it is ready. The state works once.",
+			connectOutcomeSchemaName + ". Every outcome of the connection redirects there, also when amplop failed; a request that is not a page load gets a problem instead. " +
+			"The outcome is expired when the state is unknown, used, or too old, or the session is missing, ended, or kept out by maintenance. A copy that is not ready answers the page load with a page that loads the address again once it is ready. The state works once.",
 		// Public to the access check: a refused session must still end on
 		// the landing route, not on a Problem Details body. The handler
 		// checks the session, and the state is bound to it.
@@ -190,9 +191,10 @@ func registerFinishGoogleConnect(api *httpapi.API, handler connectedAccountHandl
 		enum[i] = string(outcome)
 	}
 	api.AddSchema(connectOutcomeSchemaName, &huma.Schema{
-		Type:        huma.TypeString,
-		Description: "How a Gmail connection ended, as the outcome parameter of the web app's /connected-accounts page says.",
-		Enum:        enum,
+		Type: huma.TypeString,
+		Description: "How a Gmail connection ended, as the outcome parameter of the web app's /connected-accounts page says. " +
+			"expired: the attempt can't be finished, e.g. it ran out of time, was already used, or maintenance started meanwhile.",
+		Enum: enum,
 	})
 }
 
@@ -226,9 +228,9 @@ func (h connectedAccountHandler) finish(ctx context.Context, in *googleCallbackI
 		return outcomeFailed, nil
 	}
 
-	// 1. Identify the session. Without one, or when the check fails, the
-	// state is still taken below, so it cannot be used again; it then fails
-	// the session check.
+	// 1. Identify the session. Without one, while maintenance keeps it out,
+	// or when the check fails, the state is still taken below, so it cannot
+	// be used again; it then fails the session check.
 	var userID memberid.ID
 	var sessionID uuid.UUID
 	var sessionErr error
@@ -238,7 +240,7 @@ func (h connectedAccountHandler) finish(ctx context.Context, in *googleCallbackI
 		case found:
 			userID, sessionID = caller.MemberID, caller.SessionID
 		case err != nil:
-			// No session to finish with; the state is still taken below.
+			// The check failed; the state is still taken below.
 			sessionErr = err
 		}
 	}

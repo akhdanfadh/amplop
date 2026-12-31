@@ -37,6 +37,7 @@ Two messages need more than they say:
 - A page never handles a 401 itself: `transport` tells the one session-end rule (`watchSessionEnd`, `README.md` "Routes").
   amplop's own 401 to a read, which `isSessionEnded` tells, is left out of what the page shows; a write the member pressed says why it failed, as any failure does, where the page stays.
 - A page never handles a 503 `updating` itself: `transport` holds its reads, and a write's refusal reads as any refusal (`README.md` "While amplop starts or updates").
+  Nor a 403 `session-on-hold`, which `transport` treats much the same (`README.md` "While maintenance keeps a member out").
   After a write, use its own answer, not what its callback stored; a reread you await outside a generated hook goes through `orShown`, and a direct read a member waits for passes `patience: "until-shown"`.
 - A page shows a read's failure from `useReadFailure`, never from `read.error`, unless the whole page gives way to "Loading..." or the read already has data; the hook's doc comment says why.
   `ReadError` takes the hook's result as its `failure`, and so does `RefreshError`, which draws it above a settings page's sections; a failure drawn another way has `RetryButton`.

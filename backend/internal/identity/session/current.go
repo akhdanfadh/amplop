@@ -19,20 +19,22 @@ type Identity struct {
 	User          account.User
 	Access        access.Level
 	EmailVerified bool
-	// UnderMaintenance means amplop is under maintenance, so this user is an
-	// administrator.
-	UnderMaintenance bool
+	// Maintenance is whether amplop is under maintenance, and why.
+	Maintenance maintenance.State
+	// KeptOut reports whether maintenance keeps the account out
+	// ([maintenance.KeepsOut]). Access is then [access.Session].
+	KeptOut bool
 }
 
 // IdentityState is a session and its account, with whether the account's email
-// is verified and whether amplop is under maintenance, as one statement reads
-// them.
+// is verified and whether and why amplop is under maintenance, as one statement
+// reads them.
 type IdentityState struct {
 	Session       State
 	User          account.User
 	EmailVerified bool
-	// UnderMaintenance means only administrators get in.
-	UnderMaintenance bool
+	// Maintenance, while active, lets only administrators in.
+	Maintenance maintenance.State
 }
 
 // Authenticated is a checked session and the user's current identity.
@@ -42,9 +44,9 @@ type Authenticated struct {
 }
 
 // Current returns a checked session reference and current account identity.
-// It returns [ErrUnauthenticated] for a member's session while amplop is under
-// maintenance, and keeps it for after maintenance ends. It writes the last use
-// only when the saved one is at least [TouchInterval] old.
+// A member's session while amplop is under maintenance has [access.Session]
+// alone. The last use is written only when the saved one is at least
+// [TouchInterval] old.
 func (s *Service) Current(ctx context.Context, secret sensitive.Text) (Authenticated, error) {
 	hash, err := randomsecret.Hash(secret)
 	if err != nil {
@@ -66,15 +68,6 @@ func (s *Service) Current(ctx context.Context, secret sensitive.Text) (Authentic
 	if err != nil {
 		return Authenticated{}, ErrUnauthenticated
 	}
-	// 1. Keep a member out under maintenance, before the last use is written: a
-	// refused request is no use of the session. A sign-in is refused already
-	// then, so this matters for a session saved as the restore ended, by a copy
-	// that had not stopped yet, and when the state is set straight in the
-	// database.
-	if maintenance.KeepsOut(state.User.Role, state.UnderMaintenance) {
-		return Authenticated{}, ErrUnauthenticated
-	}
-	// 2. Write the last use, once nothing refuses the request.
 	if !checked.LastUsedAt.Equal(state.Session.LastUsedAt) {
 		if err := s.storage.TouchSession(ctx, hash, checked.LastUsedAt); err != nil {
 			return Authenticated{}, err
@@ -83,7 +76,12 @@ func (s *Service) Current(ctx context.Context, secret sensitive.Text) (Authentic
 
 	identity := Identity{
 		User: state.User, Access: access.Member, EmailVerified: state.EmailVerified,
-		UnderMaintenance: state.UnderMaintenance,
+		Maintenance: state.Maintenance,
+		KeptOut:     maintenance.KeepsOut(state.User.Role, state.Maintenance.Active),
+	}
+	// The session stays, so its member carries on once maintenance ends.
+	if identity.KeptOut {
+		identity.Access = access.Session
 	}
 	if state.User.Role == account.RoleAdmin {
 		identity.Access = access.Admin

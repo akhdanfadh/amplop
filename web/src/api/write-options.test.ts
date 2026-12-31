@@ -170,6 +170,35 @@ describe("writeOptions", () => {
     expect(tries).toBe(2);
   });
 
+  it("fails with a lost first try's error, not the refusal of a session on hold after it", async () => {
+    // Given a write that maintenance refuses after its first try.
+    const clock = fakeClock();
+    const lost = new ApiError("http", { method: "POST", status: 502 });
+    let tries = 0;
+    const mutationFn = async () => {
+      tries++;
+      throw tries === 1
+        ? lost
+        : new ApiError("http", {
+            method: "POST",
+            status: 403,
+            problem: { type: "/api/v0/problems/session-on-hold" },
+          });
+    };
+
+    // When
+    const outcome = new MutationObserver<unknown, unknown, object>(
+      testQueryClient(),
+      optionsFor("sendMessage", { mutationFn }),
+    )
+      .mutate({ subject: "Lunch" })
+      .catch((err: unknown) => err);
+    await clock.advance(5_000);
+
+    // Then
+    await expect(outcome).resolves.toBe(lost);
+  });
+
   it("starts a second press without the try the first one lost", async () => {
     // Given a write without variables whose first press lost every try.
     const clock = fakeClock();

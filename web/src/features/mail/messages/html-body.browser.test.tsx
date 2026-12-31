@@ -1,14 +1,23 @@
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
-import { getCurrentSession } from "@/api/generated/amplop";
+import { getCurrentSession, listPlaces } from "@/api/generated/amplop";
 import { retryOptions } from "@/api/retry";
+import { askMaintenanceMs } from "@/api/updating";
 import { fakeClock, seconds } from "@/test/clock";
 import { messagePath } from "@/test/message-server";
 import { testQueryClient } from "@/test/query-client";
 import { renderWithQueries } from "@/test/render-with-queries";
-import { copyThatUpdates, fakeServer, memberSession, type Copy } from "@/test/server";
+import {
+  copyThatUpdates,
+  data,
+  fakeServer,
+  holdReads,
+  keptOutSession,
+  memberSession,
+  type Copy,
+} from "@/test/server";
 import { HtmlBody } from "./html-body";
-import { bodyFailed } from "./text";
+import { bodyFailed, loadingMessage } from "./text";
 
 // What a body does while amplop updates. The message server that answers its
 // frame knows no update: a frame's first load fails there as amplop's 503
@@ -217,6 +226,49 @@ describe("HtmlBody while amplop updates", () => {
     copy.state = "ready";
     await seconds(clock, 1);
     await expect.element(page.getByTitle("Body")).toHaveFocus();
+    await expect.poll(words).toBe(shown);
+  });
+});
+
+/**
+ * openedAsItStarts shows a body that failed, whose question to amplop is
+ * still open as the tab hears of maintenance, and then that amplop is ready.
+ */
+async function openedAsItStarts() {
+  const { clock, server } = await show(failsFirst(1));
+  const ready = holdReads(server, "/api/v0/ready");
+  server.on("GET", "/api/v0/places", () => data({ places: [] }));
+  await expect.element(failure()).toBeVisible();
+  server.session = keptOutSession;
+  void listPlaces().catch(() => undefined);
+  await seconds(clock, 1);
+  ready.resolve();
+  await seconds(clock, 60);
+  return { clock, server };
+}
+
+describe("HtmlBody while maintenance keeps the member out", () => {
+  it("says that a body opened as it started loads", async () => {
+    // When a body opens as maintenance starts.
+    await openedAsItStarts();
+
+    // Then no frame loads, which would show the refusal as a failure.
+    await expect.element(page.getByText(loadingMessage)).toBeVisible();
+    expect(failure().query()).toBeNull();
+    expect(page.getByRole("button").query()).toBeNull();
+    expect(frame()).toBeNull();
+  });
+
+  it("shows a body opened as it started after the end", async () => {
+    // Given
+    const { clock, server } = await openedAsItStarts();
+    await expect.element(page.getByText(loadingMessage)).toBeVisible();
+
+    // When
+    server.session = memberSession;
+    await seconds(clock, askMaintenanceMs / 1_000);
+
+    // Then
     await expect.poll(words).toBe(shown);
   });
 });

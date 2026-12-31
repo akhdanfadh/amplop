@@ -27,9 +27,9 @@ func TestSessionCurrent(t *testing.T) {
 		change string
 		want   string
 	}{
-		{"a member", "", `{"data":{"email":"member@example.com","role":"member","emailVerified":true,"underMaintenance":false}}`},
+		{"a member", "", `{"data":{"email":"member@example.com","role":"member","emailVerified":true,"underMaintenance":false,"maintenanceReason":null,"keptOut":false}}`},
 		{"a member made administrator since", "UPDATE users SET role = 'admin', email_verified_at = NULL WHERE id = $1",
-			`{"data":{"email":"member@example.com","role":"admin","emailVerified":false,"underMaintenance":false}}`},
+			`{"data":{"email":"member@example.com","role":"admin","emailVerified":false,"underMaintenance":false,"maintenanceReason":null,"keptOut":false}}`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

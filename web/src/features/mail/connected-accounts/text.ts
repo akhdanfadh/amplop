@@ -54,7 +54,7 @@ const outcomeNotices: Record<ConnectOutcome, PageNotice> = {
   },
   expired: {
     tone: "problem",
-    text: "That connection attempt expired or was already used. Start again.",
+    text: "amplop couldn't finish connecting the account. Start again.",
   },
   failed: { tone: "problem", text: "Something went wrong while connecting Gmail. Try again." },
 };

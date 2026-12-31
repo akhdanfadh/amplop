@@ -110,12 +110,24 @@ func RecoverAdmin(ctx context.Context, pool *pgxpool.Pool, client *dbosutil.Clie
 	return identitycli.RecoverAdmin(ctx, command, email, options, identitycli.Console{Input: input, Output: output, ReadPassword: readPassword})
 }
 
+// StartMaintenance starts maintenance for the host operator, for amplop
+// start-maintenance, on the database behind pool, dating the start by now.
+// client is there only because identity's store takes one: a start saves no
+// job. It reports whether it started one, and returns the storage's error.
+func StartMaintenance(ctx context.Context, pool *pgxpool.Pool, client *dbosutil.Client, now func() time.Time) (bool, error) {
+	return maintenance.New(newStore(pool, client), now).StartAsOperator(ctx)
+}
+
 // EndMaintenance ends maintenance for the host operator, for amplop
 // end-maintenance, on the database behind pool, dating the end by now. client
-// saves the area's jobs. It reports whether amplop was under maintenance, and
-// returns the storage's error.
-func EndMaintenance(ctx context.Context, pool *pgxpool.Pool, client *dbosutil.Client, now func() time.Time) (bool, error) {
-	return maintenance.New(newStore(pool, client), now).EndAsOperator(ctx)
+// saves the area's jobs. It reports whether it ended one, and whether that was
+// a restore's, and returns the storage's error.
+func EndMaintenance(ctx context.Context, pool *pgxpool.Pool, client *dbosutil.Client, now func() time.Time) (ended, afterRestore bool, err error) {
+	state, err := maintenance.New(newStore(pool, client), now).EndAsOperator(ctx)
+	if err != nil {
+		return false, false, err
+	}
+	return state.Active, state.Reason == maintenance.ReasonRestore, nil
 }
 
 // newStore returns identity's database code on pool, which saves the

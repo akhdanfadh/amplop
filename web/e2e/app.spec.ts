@@ -65,7 +65,7 @@ async function open(page: Page, path: string, heading: string): Promise<void> {
   await expect(page.getByRole("heading", { level: 1, name: heading, exact: true })).toBeVisible();
 }
 
-test("the first administrator sets up the app and two-factor, every page that needs no mail or maintenance opens, a page kept signed out opens sign-in offline, a sign-out in one tab ends the other, and the browser blocks nothing", async ({
+test("the first administrator sets up the app and two-factor, every page that needs no mail or restore opens, a page kept signed out opens sign-in offline, a sign-out in one tab ends the other, and the browser blocks nothing", async ({
   browser,
   context,
   page,
@@ -116,14 +116,14 @@ test("the first administrator sets up the app and two-factor, every page that ne
   await expect(page).toHaveURL(/\/mail\/inbox$/);
   await expect(page.getByText("Connect your first account")).toBeVisible();
 
-  // Every other page that needs no mail or maintenance. A conversation, the
+  // Every other page that needs no mail or restore. A conversation, the
   // outbox, and compose with an account need a connected Gmail account, which
-  // the check has none of, and the page that ends maintenance opens only after
-  // a restore.
+  // the check has none of, and the restore notice opens only after a restore.
   await open(page, "/settings/members", "Members");
   // By its text: a list item takes no name from what it holds.
   await expect(page.getByRole("listitem").filter({ hasText: email })).toBeVisible();
   await open(page, "/settings/registration", "Registration");
+  await open(page, "/settings/maintenance", "Maintenance");
   await open(page, "/settings/system-email", "System email");
   await open(page, "/settings/connected-accounts", "Connected accounts");
   await open(page, "/settings/security/two-factor", "Two-factor authentication");

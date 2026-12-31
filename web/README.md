@@ -45,7 +45,7 @@ Go caches every file under `assets/` for a year, so only the build's hashed file
 
 Go sends the built app with a Content-Security-Policy; its value is in [Security headers](../backend/README.md#security-headers).
 The development server sends none, so `make check-app` ("Checks on GitHub" in [CONTRIBUTING.md](../CONTRIBUTING.md#checks-on-github)) is the one check that runs the built app under the policy.
-Its walk (`e2e/app.spec.ts`) visits every page but those that need mail or maintenance, and fails on anything blocked on them; after a change to a conversation, the outbox, or compose with an account, check its console in the built app by hand.
+Its walk (`e2e/app.spec.ts`) visits every page but those that need mail or a restore, and fails on anything blocked on them; after a change to a conversation, the outbox, or compose with an account, check its console in the built app by hand.
 `AGENTS.md` "Under the Content-Security-Policy" says what the policy lets through.
 
 ## Vite+
@@ -135,16 +135,16 @@ Pages sit under layout routes, whose names start with `_` and add nothing to the
 Each guard runs in `beforeLoad`, before anything draws; `_app`'s reads the session through `readSession`, or `heldSession` once the app is open, and the guards and pages under it use what it read.
 Parts of the frame that only show who is signed in look at the cache (`useSignedInSession`); what must notice a change while it is open, e.g. `SetupReminder`, reads the server again as the window regains focus (`useLiveSession`), and a page that needs its own read, e.g. Security, uses `useGetCurrentSession`.
 
-| Route                          | Pages                                       | Guard                                                                                                                                                                            |
-| ------------------------------ | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `_app`                         | Everything signed in                        | No session: `/sign-in?redirect=<address>`, which returns there after sign-in                                                                                                     |
-| `_app/_mail`                   | `/mail/<place>`, `/mail/outbox`, `/compose` | None; the mail frame (`/compose` opens the compose window and redirects to the Inbox)                                                                                            |
-| `_app/settings`                | `/settings/<page>`                          | None; the settings frame                                                                                                                                                         |
-| `_app/settings/_admin`         | Members, Registration, System email         | A member gets Page not found                                                                                                                                                     |
-| `_app/settings/restore-notice` | What to check after a restore from a backup | An administrator during maintenance; anyone else goes to Settings, but a page that is open as maintenance ends stays                                                             |
-| `_auth`                        | Signed-out pages                            | None; the logo over one column                                                                                                                                                   |
-| `_auth/sign-in`                | Sign-in                                     | A signed-in member goes to `/`, or gets the form with `prompt=login`; a failed check shows the form                                                                              |
-| `_auth/two-factor-setup`       | Turn on two-factor authentication           | No session: `/sign-in`, which keeps the page the sign-in was for; an account amplop does not offer it to, or whose two-factor status can't be read: the page the sign-in was for |
+| Route                          | Pages                                            | Guard                                                                                                                                                                                                           |
+| ------------------------------ | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `_app`                         | Everything signed in                             | No session: `/sign-in?redirect=<address>`, which returns there after sign-in                                                                                                                                    |
+| `_app/_mail`                   | `/mail/<place>`, `/mail/outbox`, `/compose`      | None; the mail frame (`/compose` opens the compose window and redirects to the Inbox)                                                                                                                           |
+| `_app/settings`                | `/settings/<page>`                               | None; the settings frame                                                                                                                                                                                        |
+| `_app/settings/_admin`         | Members, Registration, Maintenance, System email | A member gets Page not found                                                                                                                                                                                    |
+| `_app/settings/restore-notice` | What to check after a restore from a backup      | An administrator during a maintenance that a restore started; anyone else goes to Settings, but a page that is open as maintenance ends stays                                                                   |
+| `_auth`                        | Signed-out pages                                 | None; the logo over one column                                                                                                                                                                                  |
+| `_auth/sign-in`                | Sign-in                                          | A signed-in member goes to `/`, or gets the form with `prompt=login`; a failed check shows the form                                                                                                             |
+| `_auth/two-factor-setup`       | Turn on two-factor authentication                | No session: `/sign-in`, which keeps the page the sign-in was for; an account amplop does not offer it to, or that maintenance keeps out, or whose two-factor status can't be read: the page the sign-in was for |
 
 ### Entry addresses
 
@@ -214,7 +214,7 @@ These give one behaviour, so no page handles an update itself:
 - `transport` hears the answer and tells `src/api/updating.ts`, which holds what the tab knows and asks the ready check until amplop is ready.
   Meanwhile a read waits in `transport`, and a write waits only until the page says that amplop is updating, or for about as long after its own first refusal (`shownAfterMs`), then fails with amplop's refusal; a look that a member waits for, e.g. at the session after a lost Sign out, waits as long as a write.
   Both go out by themselves if amplop is ready by then, so nobody notices an ordinary restart.
-- `writeOptions` lets a write stop waiting for its callbacks' rereads once the page says so, and keeps the error of an earlier try that was lost.
+- `writeOptions` lets a write stop waiting for its callbacks' rereads once the page says so, or maintenance holds them, and keeps the error of an earlier try that was lost.
 - `UpdatingBanner` says it above every page: in the app's frame, the signed-out layout, and a compose window that covers the page.
   Where no layout is drawn yet, `RoutePending` draws `UpdatingPage` instead, and so does the root's cover after another tab's news.
 - `cachedRead` answers from memory, so a page already read still opens.
@@ -251,6 +251,31 @@ Accepted, and what would reopen each:
   Reopened by a member who looked for mail they had read.
 - "Try again" on a Sign out whose answer was lost says "You're still signed in" while amplop is updating, though the first try may have worked.
   Reopened by a member who found that they were signed out.
+
+### While maintenance keeps a member out
+
+An administrator can use amplop during maintenance; a member's session stays, and amplop refuses what it asks with the problem `session-on-hold` (`../AGENTS.md`, "API contract").
+The page and what was typed stay, and the tab goes on by itself once maintenance ends, much as during an update.
+`src/api/updating.ts` holds this in the same store, as the state "maintenance", since a tab waits for one or the other:
+
+- Alike: a read waits in `transport`, a banner says why, `HtmlBody` starts no frame, and the tab asks by itself, also as it shows again.
+- A write fails at once: maintenance can last hours, so nothing goes out later by itself.
+- The tab asks `GET /api/v0/maintenance`, not the ready check, which says ready meanwhile, and has no stage for a wait that takes long.
+- An update takes over, and only its words show; afterwards the next refusal, or a session read that still says `keptOut`, brings maintenance back (`useWatchMaintenance`).
+- At the end the tab reads the session again (`watchReadiness`), and a tab whose member left stops waiting (`leaveMaintenance`), or an administrator who signs in there next would read the member's words.
+- A member who loads amplop meanwhile has no page to keep, so they meet `MaintenanceCard` in place of the app (`src/routes/_app.tsx`), which decides it once, as the app opens: later it would take the place of an open page.
+
+A visitor's form refused for maintenance, with the problem `under-maintenance`, shows its refusal and starts none of this.
+`src/maintenance.browser.test.tsx` tests the behaviour through the app's pages.
+
+Accepted, and what would reopen each:
+
+- An attachment pressed during maintenance does nothing on the page, as during an update: the browser loads it, not `transport`.
+  Reopened by a member who took it for a fault.
+- A tab that stays in view beside another window learns late that maintenance started.
+  A member's learns it from its next request, or when it is looked at again.
+  An administrator's, which no request tells, learns of a start or an end only when it is looked at again, or on a page that reads the session itself, e.g. Maintenance.
+  Reopened by an administrator who acted on an old banner.
 
 ## Checks and tests
 
@@ -415,7 +440,7 @@ A failed call throws `ApiError`; its doc comment, `ErrorFacts` and `ApiErrorKind
 
 Components call the API through generated [TanStack Query](https://tanstack.com/query) hooks, e.g. `useGetHealth()`.
 Query sends the request, caches the result, tracks loading and errors, and by default refetches a read that is out of date when the browser tab regains focus, unless the read sets `refetchOnWindowFocus: false`.
-Transport sends each attempt once, but one that amplop did not handle because it was starting or updating, which it sends again; `retryOptions`, `writeOptions` and `requestTimeoutMs` say how a read and a write are tried again, and these tests hold the waits and limits: `src/api/retry.test.ts`, `src/api/timeout.test.ts`, `src/api/offline.test.ts`.
+Transport sends each attempt once, but one that amplop did not handle because it was starting or updating, and a read refused because maintenance keeps the member out, which it sends again; `retryOptions`, `writeOptions` and `requestTimeoutMs` say how a read and a write are tried again, and these tests hold the waits and limits: `src/api/retry.test.ts`, `src/api/timeout.test.ts`, `src/api/offline.test.ts`.
 
 Under `pnpm dev`, a page sends each read twice and cancels the first: React's development mode mounts every component twice to expose bugs.
 The `pnpm build` output sends it once.

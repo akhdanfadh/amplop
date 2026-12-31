@@ -85,15 +85,16 @@ RETURNING token_hash, user_id, created_at, last_used_at, expires_at, user_agent,
 
 -- name: ReadSessionIdentity :one
 -- The session with its account, whether the account's email is verified, and
--- whether amplop is under maintenance, read as one snapshot. An expired row is
--- returned too: the rules in Go decide what a row's times mean, and whether the
--- account may use it under maintenance. A deactivated account's session
+-- whether and why amplop is under maintenance, read as one snapshot. An expired
+-- row is returned too: the rules in Go decide what a row's times mean, and what
+-- the account may do with it under maintenance. A deactivated account's session
 -- identifies no one.
 SELECT sessions.token_hash, sessions.user_id, sessions.created_at, sessions.last_used_at,
     sessions.expires_at, sessions.user_agent, sessions.signed_in_from, sessions.id,
     users.email, users.role,
     (users.email_verified_at IS NOT NULL)::boolean AS email_verified,
-    maintenance.active AS under_maintenance
+    maintenance.active AS under_maintenance,
+    maintenance.reason AS maintenance_reason
 FROM transient.sessions
 JOIN users ON users.id = sessions.user_id
 CROSS JOIN maintenance

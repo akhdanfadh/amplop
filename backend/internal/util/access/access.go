@@ -10,6 +10,8 @@ type Level int
 const (
 	// Public is anyone, with a session or without.
 	Public Level = iota + 1
+	// Session is any live session, also one that maintenance keeps out.
+	Session
 	// Member is a session that may do what a member does.
 	Member
 	// Admin is an administrator's session.

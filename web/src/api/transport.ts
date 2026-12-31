@@ -1,12 +1,15 @@
 import type { ZodError, ZodType } from "zod";
 import type { ProblemType } from "@/api/generated/model";
 import { ResponseReadyStatus } from "@/api/generated/model/responseReadyStatus.zod";
+import { ResponseMaintenanceState } from "@/api/generated/model/responseMaintenanceState.zod";
 import { ReceivedProblem } from "./received-problem";
 import {
-  currentReadiness,
+  heardKeptOut,
   heardUpdating,
+  saysKeptOut,
   saysUpdating,
   shownAfterMs,
+  waitUntilOpen,
   waitUntilReady,
 } from "./updating";
 
@@ -38,9 +41,15 @@ export const cookieReplacingPaths: readonly string[] = ["/api/v0/totp/enrollment
 export const readyPath = "/api/v0/ready";
 
 /**
+ * The address of the question whether amplop is under maintenance.
+ */
+const maintenancePath = "/api/v0/maintenance";
+
+/**
  * What transport takes beside the URL: fetch's options, the success body's
- * schema, and how long to wait while amplop is updating. By default a read
- * waits until ready and a write until the state shows; a caller can only
+ * schema, and how long to wait while amplop is updating, or maintenance keeps
+ * the member out. By default a read waits until ready, or maintenance's end, and
+ * a write until an update shows, and never for maintenance; a caller can only
  * shorten a read's wait.
  */
 type Init = RequestInit & { schema?: ZodType; patience?: "until-shown" };
@@ -160,15 +169,10 @@ export function transport<T extends void>(
   init: Init & { schema?: undefined },
 ): Promise<T>;
 export async function transport(url: string, init: Init): Promise<unknown> {
-  // While a request replaces the session cookie, every other request waits
-  // for it to settle, so none carries the cookie it replaces: the server
-  // would answer 401, and a page would sign out a member whose session lives
-  // on, e.g. one who left the two-factor page mid-request.
+  if (!replacesCookie(url)) return sendOnceReady(url, init);
+  // One that replaces the session cookie holds every other request until it
+  // settles (sendOnceReady).
   const before = replacing;
-  if (!replacesCookie(url)) {
-    if (before) await before;
-    return sendOnceReady(url, init);
-  }
   const sent = before ? before.then(() => sendOnceReady(url, init)) : sendOnceReady(url, init);
   const settled = sent.then(
     () => undefined,
@@ -190,7 +194,8 @@ function replacesCookie(url: string): boolean {
 
 /**
  * sendOnceReady sends the request once amplop is ready, and again when
- * amplop answers that it did not handle it since it is updating.
+ * amplop answers that it did not handle it since it is updating, or, for a read,
+ * since maintenance keeps the member out.
  *
  * DESIGN: one that waits "until-shown" also counts from its own first refusal,
  * and throws the first one that comes shownAfterMs later or more: it looks at
@@ -208,13 +213,16 @@ async function sendOnceReady(url: string, init: Init): Promise<unknown> {
   let refusedAt: number | undefined;
   const refusal = (last: ApiError) => refused ?? unsent(last, method);
   for (;;) {
-    const held = currentReadiness() !== "ready";
     // oxlint-disable-next-line no-await-in-loop -- one try at a time.
     await waitUntilReady(patience, init.signal ?? undefined, refusal);
-    // A request that replaces the session cookie may have come while this one
-    // was held: it goes first, as transport has it. It may have met a copy that
-    // updates again, so the state is then asked anew.
-    if (held && replacing && !replacesCookie(url)) {
+    // While a request replaces the session cookie, every other request waits
+    // for it to settle, so none carries the cookie it replaces: the server
+    // would answer 401, and a page would sign out a member whose session lives
+    // on, e.g. one who left the two-factor page mid-request. Looked at before
+    // each try, since one may have come while this request waited, for an update
+    // or for maintenance's end. It may have met a copy that updates again, so
+    // the state is then asked anew.
+    if (replacing && !replacesCookie(url)) {
       // oxlint-disable-next-line no-await-in-loop -- one try at a time.
       await replacing;
       continue;
@@ -223,7 +231,17 @@ async function sendOnceReady(url: string, init: Init): Promise<unknown> {
       // oxlint-disable-next-line no-await-in-loop -- one try at a time.
       return await send(url, rest);
     } catch (err) {
-      if (!(err instanceof ApiError) || !saysUpdating(err)) throw err;
+      if (!(err instanceof ApiError)) throw err;
+      // Maintenance keeps the member out: a read waits for its end, and a write
+      // fails at once.
+      if (saysKeptOut(err)) {
+        watchMaintenance();
+        if (patience === "until-shown") throw err;
+        // oxlint-disable-next-line no-await-in-loop -- one try at a time.
+        await waitUntilOpen(init.signal ?? undefined);
+        continue;
+      }
+      if (!saysUpdating(err)) throw err;
       refused = err;
       refusedAt ??= Date.now();
       heardUpdating(err, askReady);
@@ -250,6 +268,25 @@ function askReady(): Promise<ApiError | undefined> {
     () => undefined,
     // send fails otherwise only for a caller that cancels, and nobody does here.
     (err: ApiError) => err,
+  );
+}
+
+/**
+ * watchMaintenance holds this tab as a member's whom maintenance keeps out: it
+ * asks until maintenance ends, and the reads it holds then go on.
+ */
+export function watchMaintenance(): void {
+  heardKeptOut(askMaintenance);
+}
+
+/**
+ * askMaintenance resolves to whether amplop may still be under maintenance:
+ * also when the question fails.
+ */
+function askMaintenance(): Promise<boolean> {
+  return send(maintenancePath, { schema: ResponseMaintenanceState }, questionTimeoutMs).then(
+    (answer) => ResponseMaintenanceState.parse(answer).data.underMaintenance,
+    () => true,
   );
 }
 

@@ -31,16 +31,17 @@ func TestCommandsRefuse(t *testing.T) {
 		// [postgres.ConnectAndRecordRestore].
 		refusesNone bool
 	}{
-		"start":           {},
-		"migrate":         {},
-		"record-restore":  {refusesNone: true},
-		"end-maintenance": {},
-		"check-health":    {opensNone: true},
-		"check-ready":     {opensNone: true},
-		"export-openapi":  {opensNone: true},
-		"recover-admin":   {args: []string{"admin@example.com"}},
-		"clear-limits":    {},
-		"rebuild-search":  {},
+		"start":             {},
+		"migrate":           {},
+		"record-restore":    {refusesNone: true},
+		"start-maintenance": {},
+		"end-maintenance":   {},
+		"check-health":      {opensNone: true},
+		"check-ready":       {opensNone: true},
+		"export-openapi":    {opensNone: true},
+		"recover-admin":     {args: []string{"admin@example.com"}},
+		"clear-limits":      {},
+		"rebuild-search":    {},
 	}
 	var names []string
 	for _, command := range commands {

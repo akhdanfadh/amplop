@@ -7,7 +7,7 @@ const closedType: ProblemType = "/api/v0/problems/registration-closed";
 /**
  * registrationClosed reports whether err refused a request because
  * registration is not open, which includes paused, or a completion because
- * it is closed. During maintenance both are refused so, whatever an
+ * it is closed. During maintenance a request is refused so too, whatever an
  * administrator chose.
  */
 export function registrationClosed(err: ApiError): boolean {

@@ -32,14 +32,16 @@ func EndMaintenance(ctx context.Context, database postgres.Settings, output io.W
 	}
 	defer client.Close() //nolint:errcheck // Only releases its connections; the command reports its own result.
 
-	ended, err := identity.EndMaintenance(ctx, pool, client, now)
+	ended, afterRestore, err := identity.EndMaintenance(ctx, pool, client, now)
 	if err != nil {
 		return err
 	}
-	answer := "amplop is not under maintenance. Nothing changed.\n"
-	if ended {
-		answer = `Done. Maintenance has ended, and everyone can use amplop again.
-
+	answer := "Done. Maintenance has ended, and everyone can use amplop again.\n"
+	switch {
+	case !ended:
+		answer = "amplop is not under maintenance. Nothing changed.\n"
+	case afterRestore:
+		answer += `
 Members, registration, and system email are as they were when the backup
 was made: check them in the app.
 `

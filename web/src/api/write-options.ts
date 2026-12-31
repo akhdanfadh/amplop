@@ -3,7 +3,7 @@ import type * as generated from "./generated/amplop";
 import { uncertainOutcome } from "./problem";
 import { retryDelay, shouldRetry } from "./retry";
 import { ApiError } from "./transport";
-import { currentReadiness, isShown, orShown, saysUpdating } from "./updating";
+import { currentReadiness, isShown, orShown, saysKeptOut, saysUpdating } from "./updating";
 
 /**
  * An operation's ID, as the generated client names its function.
@@ -26,9 +26,10 @@ export const idempotentWrites: ReadonlySet<string> = new Set<string>([
 
 /**
  * waitedWrites are the writes whose wait for their callbacks another rule
- * rests on, so it is not cut short while amplop updates. A Sign out's look at
- * the session is part of its wait: watchSessionEnd leaves the look's 401 to
- * it, and a second Sign out is refused meanwhile. The look has its own limit.
+ * rests on, so it is not cut short while amplop updates or maintenance holds
+ * the reads. A Sign out's look at the session is part of its wait:
+ * watchSessionEnd leaves the look's 401 to it, and a second Sign out is refused
+ * meanwhile. The look has its own limit.
  */
 export const waitedWrites: ReadonlySet<string> = new Set<string>([
   "deleteCurrentSession",
@@ -79,10 +80,10 @@ const presses = new WeakMap<object, Press>();
  * refused; any other write is sent once. Either way, a write is sent while
  * the browser reports itself offline, so it never waits for a reconnection to
  * go out later. It waits for what its callbacks return, e.g. a reread, only
- * until amplop's update shows (untilShown), but for waitedWrites. No try starts
- * once the session may have become another member's since the first
- * (endRetries). It throws when options sets the retry itself. Orval calls it in
- * every generated write (orval.config.ts).
+ * until amplop's update shows or maintenance holds the reads (untilShown), but
+ * for waitedWrites. No try starts once the session may have become another
+ * member's since the first (endRetries). It throws when options sets the retry
+ * itself. Orval calls it in every generated write (orval.config.ts).
  */
 export function writeOptions<TData, TError, TVariables, TContext>(
   options: UseMutationOptions<TData, TError, TVariables, TContext>,
@@ -110,10 +111,10 @@ export function writeOptions<TData, TError, TVariables, TContext>(
 /**
  * asOnePress returns mutationFn, whose tries know of each other: it sends none
  * after endRetries, and throws a lost try's error in place of a later try's
- * `updating` refusal.
+ * refusal because amplop updates, or because maintenance keeps the member out.
  *
- * DESIGN: the refusal says that nothing was changed, which is true of its own
- * try alone: an earlier one, lost as the old copy stopped, may have saved.
+ * DESIGN: such a refusal means that nothing was changed, which is true of its
+ * own try alone: an earlier one, whose answer was lost, may have saved.
  */
 function asOnePress<TData, TVariables>(
   mutationFn: MutationFunction<TData, TVariables>,
@@ -126,7 +127,8 @@ function asOnePress<TData, TVariables>(
     try {
       return await mutationFn(variables, context);
     } catch (err) {
-      if (press.lost && err instanceof ApiError && saysUpdating(err)) throw press.lost;
+      if (press.lost && err instanceof ApiError && (saysUpdating(err) || saysKeptOut(err)))
+        throw press.lost;
       // After that, so a try that is not sent fails as this one did.
       press.failure = err;
       if (!(err instanceof ApiError)) throw err;
@@ -138,12 +140,13 @@ function asOnePress<TData, TVariables>(
 
 /**
  * untilShown returns options' callbacks, each run whole, where the write
- * stops waiting for one once amplop's update shows.
+ * stops waiting for one once amplop's update shows, or maintenance holds the
+ * reads.
  *
- * DESIGN: a reread is held until amplop is ready, so a button that waits for
- * one would stand for the whole update, also after a write that worked. Once
- * the state shows, code after mutateAsync runs before a callback is done, so
- * it must not read what a callback stores.
+ * DESIGN: a reread is held until amplop is ready, or maintenance has ended, so a
+ * button that waits for one would stand as long, also after a write that worked.
+ * From then on code after mutateAsync runs before a callback is done, so it must
+ * not read what a callback stores.
  */
 function untilShown<TData, TError, TVariables, TContext>({
   onSuccess,

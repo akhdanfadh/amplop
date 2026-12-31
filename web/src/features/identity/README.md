@@ -8,8 +8,10 @@ Accounts, sign-in, two-factor authentication, registration, maintenance, and sys
   Each has a folder of its own, since neither feature owns it.
 - **A member's own security.** `security/` puts the Security page together from `email-verification/`, `totp/` and `sessions/`.
   `password-proof/` asks a signed-in member for their password again, on a page (`PasswordForm`, as in `totp/`) or in a dialog over one (`PasswordDialog`, as in `system-email/`): each caller brings its own operation and words.
-- **This amplop.** `members/`, `registration/`, `system-email/`: the settings only administrators have.
-  `restore-notice/` is the page that says what to check after a restore from a backup, and `maintenance/` its section that ends maintenance; `MaintenanceBanner` leads there.
+- **This amplop.** `members/`, `registration/`, `maintenance/`, `system-email/`: the settings only administrators have.
+  `restore-notice/` is the page that says what to check after a restore from a backup.
+  A restore's maintenance ends only there, under those checks (`EndSection`), and one started by hand only on Maintenance (`MaintenanceSection`), so each has one button; `MaintenanceBanner` leads to the right one.
+  `maintenance/` also holds the card a kept-out member meets (`MaintenanceCard`).
   `registration/` also holds the visitor's `/register` and `/register/complete` pages, and `system-email/` the banner that tells every administrator of a change (`SystemEmailChanged`).
 - **First setup.** `setup/`, and `setup-reminder/`, the banners for each setup step the signed-in member owes.
 

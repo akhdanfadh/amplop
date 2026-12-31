@@ -162,7 +162,7 @@ export function SessionList({
 
   // Every outcome is settled by the server's list. After a lost answer only the
   // list tells what the press did, so the press runs on until it is read, or
-  // until amplop's update shows (writeOptions).
+  // until amplop's update shows or maintenance holds that read (writeOptions).
   async function finishWrite(_: unknown, err: ApiError | null): Promise<void> {
     if (err && uncertainOutcome(err)) await list.refetch();
     else void client.invalidateQueries({ queryKey: getListSessionsQueryKey() });

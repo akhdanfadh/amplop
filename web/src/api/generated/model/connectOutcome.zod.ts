@@ -6,7 +6,7 @@
  */
 import * as zod from 'zod';
 
-export const ConnectOutcome = zod.enum(['connected', 'cancelled', 'gmail-not-granted', 'email-not-verified', 'no-gmail', 'already-connected', 'different-account', 'expired', 'failed']).describe('How a Gmail connection ended, as the outcome parameter of the web app\'s /connected-accounts page says.')
+export const ConnectOutcome = zod.enum(['connected', 'cancelled', 'gmail-not-granted', 'email-not-verified', 'no-gmail', 'already-connected', 'different-account', 'expired', 'failed']).describe('How a Gmail connection ended, as the outcome parameter of the web app\'s /connected-accounts page says. expired: the attempt can\'t be finished, e.g. it ran out of time, was already used, or maintenance started meanwhile.')
 
 export type ConnectOutcome = zod.input<typeof ConnectOutcome>;
 export type ConnectOutcomeOutput = zod.output<typeof ConnectOutcome>;

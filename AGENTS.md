@@ -164,6 +164,11 @@ The web app reads these from the contract; keep them stable:
   (`isSessionEnded`), which ends an open signed-in page
   (`watchSessionEnd`), and any other 401 as an ordinary failure. A wrong
   password or code there is a 403 or 422.
+- A 403 of the type `session-on-hold` means that maintenance keeps the
+  account out: the request was not handled and the session stays. A client
+  may send any request again once `GET /api/v0/maintenance` says that
+  maintenance has ended. `under-maintenance` is a form's own refusal: show
+  it, never wait on it.
 - The server links only these web addresses, in emails and redirects:
   `/sign-in` (with `prompt=login`, which opens the form also over a
   session), `/verify-email`, `/reset-password`, `/register/complete`,

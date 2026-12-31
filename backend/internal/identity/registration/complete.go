@@ -54,11 +54,11 @@ type CompleteChange struct {
 // input's email is that one, and returns the member. It creates no
 // session. It returns [account.ErrPasswordInvalid] for a password outside
 // the length rule, [emailaddress.ErrInvalid] for an invalid email,
-// [ErrClosed] while amplop is under maintenance or when an administrator has
-// closed registration, [ErrAccountExists] when the link's email already has
-// an account, [ErrLinkInvalid] for a link that is malformed, unknown, or
-// expired, [ErrEmailMismatch] for a live link sent to another email, and the
-// context's error if it ends while waiting to hash.
+// [maintenance.ErrActive] while amplop is under maintenance, [ErrClosed] when
+// an administrator has closed registration, [ErrAccountExists] when the link's
+// email already has an account, [ErrLinkInvalid] for a link that is malformed,
+// unknown, or expired, [ErrEmailMismatch] for a live link sent to another
+// email, and the context's error if it ends while waiting to hash.
 //
 // DESIGN: Complete has no throttle. The secret has 256 random bits, so guessing
 // one is hopeless however fast the guesses come. Guesses are refused before
@@ -84,15 +84,11 @@ func (s *Service) Complete(ctx context.Context, input CompleteInput) (account.Us
 		return account.User{}, ErrLinkInvalid
 	}
 
-	// 2. Refuse while amplop is under maintenance, before the link is read. A
-	// restore deletes every link, so "closed" tells the visitor more than "ask
-	// for a new one", which would then be refused.
-	active, err := s.maintenance.Active(ctx)
-	if err != nil {
+	// 2. Refuse while amplop is under maintenance, before the link is read: the
+	// refusal says to try again afterwards, not that the link no longer works,
+	// which nobody has looked at.
+	if err := s.maintenance.CheckEnded(ctx); err != nil {
 		return account.User{}, err
-	}
-	if active {
-		return account.User{}, ErrClosed
 	}
 
 	// 3. Check the link without a lock, so a guessed secret costs no hash.

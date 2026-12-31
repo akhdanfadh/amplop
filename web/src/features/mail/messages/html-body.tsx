@@ -25,14 +25,15 @@ export function HtmlBody({ url, title }: { url: string; title: string }): ReactE
   }, []);
   // Whether the body has loaded again by itself since the last press, because
   // amplop answered that it is ready.
-  const triedItself = useRef(false);
+  const [triedItself, setTriedItself] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const client = useQueryClient();
-  // The attempt whose frame was started: none starts while amplop updates,
-  // whose refusal the frame would show as a failure, and one started stays.
-  const updating = useReadiness() !== "ready";
-  const [started, setStarted] = useState(updating ? undefined : attempt);
-  if (!updating && started !== attempt) setStarted(attempt);
+  // The attempt whose frame was started: none starts while amplop updates or
+  // maintenance keeps the member out, whose refusal the frame would show as a
+  // failure, and one started stays.
+  const waiting = useReadiness() !== "ready";
+  const [started, setStarted] = useState(waiting ? undefined : attempt);
+  if (!waiting && started !== attempt) setStarted(attempt);
   const hasFrame = started === attempt;
 
   useEffect(() => {
@@ -55,8 +56,8 @@ export function HtmlBody({ url, title }: { url: string; title: string }): ReactE
       // "ready" may come from the copy that refused the body a moment before,
       // as it started. One more load then shows it, and only one until the
       // next press, or a body that always fails would load without end.
-      if (over || triedItself.current) return;
-      triedItself.current = true;
+      if (over || triedItself) return;
+      setTriedItself(true);
       loadAgain();
     };
     // A failed read changes nothing here.
@@ -65,14 +66,16 @@ export function HtmlBody({ url, title }: { url: string; title: string }): ReactE
       over = true;
       stop();
     };
-  }, [client, state, loadAgain]);
+  }, [client, state, loadAgain, triedItself]);
 
   useFocusHome(box, () => frame.current);
-  // The failure stays, its Try again waiting, until the new frame answers.
-  const retrying = state === "loading" && attempt > 0;
+  // The failure stays, its Try again waiting, until the new frame answers. A
+  // load that started by itself and may start no frame, e.g. during
+  // maintenance, says only that it is loading: nothing is tried meanwhile.
+  const retrying = state === "loading" && attempt > 0 && (hasFrame || !triedItself);
 
   function retry(): void {
-    triedItself.current = false;
+    setTriedItself(false);
     loadAgain();
   }
 

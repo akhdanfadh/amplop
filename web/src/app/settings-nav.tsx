@@ -3,6 +3,7 @@ import { linkOptions, useLocation, type ToOptions } from "@tanstack/react-router
 import {
   ArrowLeftIcon,
   LinkIcon,
+  LockIcon,
   MailIcon,
   ShieldIcon,
   UserPlusIcon,
@@ -19,6 +20,7 @@ import {
 } from "@/components/ui/sidebar";
 import { connectedAccountsName } from "@/features/mail/connected-accounts/text";
 import { mailHref } from "@/features/mail/conversations/places";
+import { maintenanceName } from "@/features/identity/maintenance/text";
 import { membersName } from "@/features/identity/members/text";
 import { registrationName } from "@/features/identity/registration/text";
 import { securityName } from "@/features/identity/security/text";
@@ -78,6 +80,7 @@ export function SettingsNav(): ReactElement {
             <SidebarMenu>
               {item("/settings/members", membersName, UsersIcon)}
               {item("/settings/registration", registrationName, UserPlusIcon)}
+              {item("/settings/maintenance", maintenanceName, LockIcon)}
               {item("/settings/system-email", systemEmailName, MailIcon)}
             </SidebarMenu>
           </SidebarGroupContent>

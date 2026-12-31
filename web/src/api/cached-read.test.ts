@@ -4,19 +4,32 @@ import { testQueryClient } from "@/test/query-client";
 import { settled } from "@/test/settled";
 import { cachedRead } from "./cached-read";
 import { ApiError } from "./transport";
-import { currentReadiness, heardUpdating } from "./updating";
+import { currentReadiness, heardKeptOut, heardUpdating } from "./updating";
 
 describe("cachedRead", () => {
-  it("answers from memory, though marked, also before the update shows", async () => {
-    // Given an answer marked out of date, and amplop's first refusal.
+  it.each([
+    {
+      when: "before the update shows",
+      state: "waiting",
+      hear: () => {
+        const refusal = new ApiError("http", { status: 503 });
+        heardUpdating(refusal, async () => refusal);
+      },
+    },
+    {
+      when: "while maintenance keeps the member out",
+      state: "maintenance",
+      hear: () => heardKeptOut(async () => true),
+    },
+  ])("answers from memory, though marked, also $when", async ({ state, hear }) => {
+    // Given an answer marked out of date, and what holds a new read.
     const clock = fakeClock();
     const client = testQueryClient();
     const queryKey = ["labels"];
     client.setQueryData(queryKey, "read before");
     void client.invalidateQueries({ queryKey });
-    const refusal = new ApiError("http", { status: 503 });
-    heardUpdating(refusal, async () => refusal);
-    expect(currentReadiness()).toBe("waiting");
+    hear();
+    expect(currentReadiness()).toBe(state);
 
     // When, with a new read held as transport holds it.
     const read = settled(

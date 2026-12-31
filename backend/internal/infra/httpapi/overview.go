@@ -57,8 +57,9 @@ A write marked x-idempotent may be sent again by the client itself after a
 503 service-busy or an answer it never got: the same request, its
 Idempotency-Key included, saves nothing new and answers with what the first
 saved, as it stands now. Repeat no other write by itself, a PUT or DELETE
-included: its repeat may answer differently, e.g. 404 once deleted. The
-answer updating is the one exception.
+included: its repeat may answer differently, e.g. 404 once deleted. The one
+exception is a problem whose description here says that the request was not
+handled, e.g. updating.
 
 Input errors can include an errors list with field locations and safe
 correction messages.`

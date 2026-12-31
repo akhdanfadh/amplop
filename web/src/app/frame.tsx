@@ -106,7 +106,7 @@ export function Frame({
         <OfflineBanner />
         <UpdatingBanner place="frame" covering={covering} />
         <SyncStopped />
-        <MaintenanceBanner />
+        <MaintenanceBanner place="frame" covering={covering} />
         <SystemEmailChanged />
         <SetupReminder />
         {/* Relative, so what is placed absolutely in a page, e.g. a

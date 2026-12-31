@@ -49,16 +49,22 @@ func operations(doc *huma.OpenAPI) []*huma.Operation {
 }
 
 // levelOf returns op's access level as the contract shows it: a public
-// operation never answers the kit's 401, and an administrator operation lists
-// identity's refusal.
+// operation never answers the kit's 401, and of the others an administrator
+// operation lists identity's refusal, and one that a session on hold may call
+// lacks that session's.
 func levelOf(doc *huma.OpenAPI, op *huma.Operation) access.Level {
 	if examplesAt(doc, op, http.StatusUnauthorized)["unauthenticated"] == nil {
 		return access.Public
 	}
-	if examplesAt(doc, op, http.StatusForbidden)["forbidden"] != nil {
+	refusals := examplesAt(doc, op, http.StatusForbidden)
+	switch {
+	case refusals["forbidden"] != nil:
 		return access.Admin
+	case refusals["sessionOnHold"] == nil:
+		return access.Session
+	default:
+		return access.Member
 	}
-	return access.Member
 }
 
 // responseAt returns op's response at status in doc, the shared one in
@@ -104,6 +110,24 @@ func decodeJSON(t *testing.T, data []byte) map[string]any {
 	var v map[string]any
 	require.NoError(t, json.Unmarshal(data, &v), "json = %s", data)
 	return v
+}
+
+// A member whom maintenance keeps out may ask about their session and end it,
+// and nothing else of identity's.
+func TestSessionOperations(t *testing.T) {
+	// Given
+	doc := document(t)
+
+	// When
+	var onHold []string
+	for _, op := range operations(doc) {
+		if levelOf(doc, op) == access.Session {
+			onHold = append(onHold, op.OperationID)
+		}
+	}
+
+	// Then
+	assert.ElementsMatch(t, []string{"getCurrentSession", "deleteCurrentSession"}, onHold)
 }
 
 // The rule picks exactly the writes anyone can send without a session.

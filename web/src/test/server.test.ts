@@ -37,6 +37,16 @@ describe("fakeServer", () => {
     expect(server.requests[0].headers.get("Idempotency-Key")).toBe("k");
   });
 
+  it("refuses a cancelled request as a browser does, and never gets it", async () => {
+    const server = fakeServer(memberSession);
+    const canceled = AbortSignal.abort();
+
+    const sent = server.fetch(`${origin}/api/v0/setup`, { signal: canceled });
+
+    await expect(sent).rejects.toBe(canceled.reason);
+    expect(server.requests).toHaveLength(0);
+  });
+
   it("prefers the route with fewer parameters, then the later one", async () => {
     const server = fakeServer(memberSession);
     server.on("GET", "/api/v0/conversations/search", () => data("search"));

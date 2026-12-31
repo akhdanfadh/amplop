@@ -16,7 +16,7 @@ import { uncertainOutcome, userMessage, writeFailure, type Failure } from "@/api
 import { loadedFreshMs } from "@/api/cached-read";
 import { useReadFailure } from "@/api/read-failure";
 import type { ApiError } from "@/api/transport";
-import { isShown, useReadiness } from "@/api/updating";
+import { isLongWait, useReadiness } from "@/api/updating";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { lineLinkClass, textLinkClass } from "@/components/link-style";
 import { LoadingLine } from "@/components/loading-line";
@@ -286,12 +286,12 @@ export function useSetupFlow({
   }
 
   // After a lost answer the status read next tells, so it counts as running
-  // until then. Not while the page says that amplop updates: that read then
-  // waits for as long as the update does, and the question must be left.
-  const updating = isShown(useReadiness());
+  // until then. Not while that read can wait for long, for an update or for the
+  // end of maintenance: the question must be left.
+  const longWait = isLongWait(useReadiness());
   const cancelRuns =
     cancel.isPending ||
-    (cancel.isError && lostCancel !== undefined && status.isFetching && !updating);
+    (cancel.isError && lostCancel !== undefined && status.isFetching && !longWait);
 
   // It must not race a code check or a finish, which need the setup it ends:
   // while one of them runs, this button waits; a finished setup has nothing left

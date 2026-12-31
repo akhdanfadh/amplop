@@ -30,7 +30,9 @@ type PageWords = {
  * empty one shows how to get a link. operation is what the link does.
  * newLinkPage is where a visitor asks for another link, and signInState
  * returns what sign-in is told of the account with an email, e.g. that it
- * was created.
+ * was created. instead, when given, stands in place of the form, e.g. while
+ * no password would be taken: a SignedOutPage, so the card stays as the form
+ * comes, and its step changes.
  *
  * DESIGN: the page keeps the end of one link, so the page that draws it is
  * keyed by the secret (useLinkSecret).
@@ -41,12 +43,14 @@ export function PasswordFromLinkPage({
   newLinkPage,
   signInState,
   words,
+  instead,
 }: {
   secret: string;
   operation: LinkOperation;
   newLinkPage: "/register" | "/forgot-password";
   signInState: (email: string) => HistoryState;
   words: PageWords;
+  instead?: ReactElement;
 }): ReactElement {
   const navigate = useNavigate();
   const [ended, setEnded] = useState<Ended>();
@@ -77,6 +81,8 @@ export function PasswordFromLinkPage({
         />
       </SignedOutPage>
     );
+
+  if (instead) return instead;
 
   return (
     <SignedOutPage
