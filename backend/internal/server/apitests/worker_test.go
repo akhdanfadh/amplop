@@ -3,6 +3,7 @@ package apitests
 import (
 	"bytes"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/mail"
@@ -83,6 +84,41 @@ func TestNameHeld(t *testing.T) {
 			assert.Zero(t, searchRequests.Load(), "the refused copy asked the search index")
 		})
 	}
+}
+
+// A copy that stopped keeps no connection to the search server, which allows
+// only so many: a process can run several copies, as these tests do.
+func TestStopClosesSearchConnections(t *testing.T) {
+	t.Parallel()
+	// Given a search server with no indexes, which counts its open
+	// connections, and a copy that has sent it the search settings.
+	var opened, open atomic.Int64
+	search := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"results":[],"offset":0,"limit":100,"total":0}`)
+	}))
+	search.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		switch state {
+		case http.StateNew:
+			opened.Add(1)
+			open.Add(1)
+		case http.StateClosed:
+			open.Add(-1)
+		}
+	}
+	search.Start()
+	t.Cleanup(search.Close)
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	started := deployment.StartCopy(t, servertest.CopyOptions{Role: servertest.All, Settings: map[string]string{"AMPLOP_MEILISEARCH_URL": search.URL}})
+	require.Eventually(t, func() bool { return strings.Contains(started.Logs(), `msg="search settings applied"`) },
+		time.Minute, 5*time.Millisecond, "the copy did not send the search settings")
+	require.Positive(t, opened.Load())
+
+	// When
+	started.Stop(t)
+
+	// Then
+	require.Eventually(t, func() bool { return open.Load() == 0 }, 10*time.Second, time.Millisecond, "the stopped copy still holds a connection")
 }
 
 // everyRole holds each role a copy can run, by amplop's name for it.

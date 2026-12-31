@@ -956,9 +956,10 @@ and gives in-flight requests up to `shutdownTimeout`
 (`internal/server/listen.go`) to finish. A copy that runs jobs shuts
 DBOS down at the same time, within `shutdownBudget`
 (`internal/infra/dbosutil/dbosutil.go`), so its stop takes the longer of
-the two, not both. It then closes its DBOS client and its pool, and last
-lets go of the [copy lock](#migrations) and of its [name's
-lock](#which-worker-resumes-what), each within
+the two, not both. It then closes the connections it keeps to Meilisearch,
+its DBOS client, and its pool, and last lets go of the
+[copy lock](#migrations) and of its
+[name's lock](#which-worker-resumes-what), each within
 `releaseTimeout` (`internal/infra/postgres/heldlocks.go`). A request
 still running after the drain keeps the pool open until its deadline
 (`requestTimeout`, `internal/infra/httpapi/timeout.go`), and some work

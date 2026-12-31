@@ -265,6 +265,11 @@ func runCopy(ctx context.Context, cfg config.Config, jobs Jobs, now func() time.
 	// the index until a member searches. So a dead index keeps no one from
 	// signing in.
 	index := searchIndex(cfg.Search)
+	// Deferred here, it runs after the stops of the settings' sending, the
+	// jobs, and the requests. Unlike the DBOS client and the pool, it needs no
+	// exception for a step DBOS left running, as it neither waits for a call
+	// nor ends one.
+	defer index.Close()
 	if runsJobs(cfg.Role) {
 		stopSettings := applySearchSettings(ctx, index, jobs, logger)
 		defer stopSettings()
