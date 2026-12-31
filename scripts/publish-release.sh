@@ -48,7 +48,7 @@ if [ "$before" != published ]; then
 	# no login, so this asks as an operator does.
 	mkdir "$work/docker"
 	docker --config "$work/docker" pull --quiet "$name@$digest" >&2 ||
-		fail "nobody can pull $name@$digest without a login. Make the package public (CONTRIBUTING.md, \"Cutting a release\"), then run this job again."
+		fail "docker could not pull $name@$digest without a login, for the reason above, and nothing is published. If the package is private, make it public first. CONTRIBUTING.md, \"A run that stopped\", says how to go on."
 
 	# 2. The draft, which only the repository's own people see. One that a
 	# stopped run left may hold other files.

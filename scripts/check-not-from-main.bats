@@ -205,7 +205,7 @@ refused() {
 }
 
 # main was made from a commit of dev, and has none of its own until its first
-# merge. A first release's branch thus took nothing in, and can delete nothing.
+# merge. Until then a release's branch takes nothing in, and can delete nothing.
 @test "the first release's branch passes, since main has no commit of its own yet" {
 	# Given
 	start=$(git rev-list --max-parents=0 dev)

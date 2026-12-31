@@ -388,11 +388,13 @@ It does not check who the reviewer is, "Prevent self-review", or the other rows.
 | the branch `main` | Made from a commit of `dev` that has no `release.yml` yet, so that making it starts nothing. Then it joins `dev` in the targets of the repository's ruleset. |
 | the environment `release` | Required reviewer: the owner. "Prevent self-review" off, "Allow administrators to bypass configured protection rules" off, and `main` as its only deployment branch. |
 | the repository's settings | Immutable releases on. `gh api repos/akhdanfadh/amplop/immutable-releases` then says `"enabled":true`. |
-| the package `amplop` | Made public after the first run has pushed the image, and before that run is approved. This cannot be undone. |
 
 The approval holds a mistake, not someone who may write to the repository: a branch's own `release.yml` can leave the environment out, and GitHub has no setting that ties a token's right to write to a branch.
 Nor does it hold back an agent that works with the owner's account, which may approve.
-Once the package is public, anyone who has its digest, which the run's page shows, can pull an image that waits or was rejected.
+The first run that pushes an image creates the package `amplop`.
+It [takes the repository's visibility](https://docs.github.com/en/packages/managing-github-packages-using-github-actions-workflows/publishing-and-installing-a-package-with-github-actions#default-permissions-and-access-settings-for-packages-modified-through-workflows), so it is public before any approval.
+Should it be private all the same, make it public before you approve: `publish` fails when it cannot pull the image without a login.
+[A public package cannot become private again](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility#configuring-visibility-of-packages-for-your-personal-account), and anyone can pull an image from it that waits or was rejected: the package's page lists its digest.
 
 ### Each release
 
@@ -417,7 +419,6 @@ Once the package is public, anyone who has its digest, which the run's page show
    ```
 
    `-s ours` keeps the branch's own files and only records that `main` is part of its past, so `main` becomes exactly the branch.
-   For the first release git answers "Already up to date".
    To make the branch anew while its pull request is open, run the same commands, push with `--force-with-lease`, and leave out the last one.
 4. Merge the pull request once its checks pass.
 5. Read the run's page: the version, the commit, the image's digest, the note, and every pull request since the last release.
