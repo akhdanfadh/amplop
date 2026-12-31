@@ -27,7 +27,7 @@ import { cancelSetup, toCodes, toQr } from "@/features/identity/totp/test/helper
 import { refreshNewest } from "@/features/mail/conversations/mail-data";
 import { withoutTwoFactor } from "@/features/identity/totp/text";
 import { appRouter } from "@/test/app-router";
-import { unreadMs } from "@/components/ui/alert-dialog";
+import { unseenMs } from "@/components/hold-until-seen";
 import { fakeClock, type Clock } from "@/test/clock";
 import { conversation, listedAccount, mailApi, message, type MailApi } from "@/test/mail-api";
 import {
@@ -300,7 +300,7 @@ async function confirm(action: string, clock: Clock): Promise<void> {
   const button = page.getByRole("alertdialog").getByRole("button", { name: action });
   await expect.element(button).toBeVisible();
   await clock.advance(0);
-  await clock.advance(unreadMs);
+  await clock.advance(unseenMs);
   await userEvent.click(button);
 }
 
@@ -488,7 +488,7 @@ describe("an ended session", () => {
     // The dialog takes no press before, counted from the frame that draws it,
     // which advance(0) waits for.
     await clock.advance(0);
-    await clock.advance(unreadMs);
+    await clock.advance(unseenMs);
     await userEvent.click(discard);
 
     await expect

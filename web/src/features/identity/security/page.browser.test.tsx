@@ -15,7 +15,7 @@ import type {
 } from "@/api/generated/model";
 import { retryOptions } from "@/api/retry";
 import { resetSession } from "@/api/session";
-import { unreadMs } from "@/components/ui/alert-dialog";
+import { unseenMs } from "@/components/hold-until-seen";
 import { watchPage } from "@/features/identity/test/helpers";
 import { checkingStatus, withoutTwoFactor } from "@/features/identity/totp/text";
 import { clockTime, dayDate } from "@/lib/datetime";
@@ -331,12 +331,12 @@ async function openUnread(count: number) {
 
 /**
  * endAllOthers signs out all other browsers on clock, by which the question
- * takes no press at first (unreadMs).
+ * takes no press at first (unseenMs).
  */
 async function endAllOthers(clock: Clock): Promise<void> {
   await askAllOthers();
   await clock.advance(0);
-  await clock.advance(unreadMs);
+  await clock.advance(unseenMs);
   await userEvent.click(question().getByRole("button", { name: "Sign out of other browsers" }));
 }
 

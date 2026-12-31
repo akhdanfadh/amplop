@@ -14,6 +14,7 @@ import type { FormMutation } from "@/components/form/request";
 import { focusSignIn } from "@/components/session-ended-banner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { HoldUntilSeen } from "@/components/hold-until-seen";
 import { useAndroidBack } from "@/hooks/use-android-back";
 import { PasswordForm } from "./form";
 
@@ -60,10 +61,12 @@ type Common<TData, TVariables> = {
 
 /**
  * PasswordDialog asks question over the page and sends mutation with the
- * password of the account with email; without a question it is closed, and
- * while it fades it shows no new error and sends nothing. onClose runs on
- * Cancel, Escape, and Android's Back, which send nothing and wait while it
- * sends, and when a session ends while the page is kept (useKeptSignedOut).
+ * password of the account with email. It takes no press by pointer and sends
+ * nothing until it has shown for a moment (HoldUntilSeen), since a browser can
+ * fill the password by itself. Without a question it is closed, and while it
+ * fades it shows no new error and sends nothing. onClose runs on Cancel,
+ * Escape, and Android's Back, which send nothing and wait while it sends, and
+ * when a session ends while the page is kept (useKeptSignedOut).
  * Asked on a page already kept so, it doesn't open: onClose runs, and focus
  * goes to the banner's link to sign in.
  * The caller takes question away on onClose, onDone, and onRefused: the
@@ -122,9 +125,11 @@ export function PasswordDialog<TData, TVariables>({
       }}
       isKeyboardDismissDisabled={sending}
     >
-      {/* Keyed by opening, so each starts empty, also one that comes while
-          the last still fades. */}
-      <Ask key={opening.count} {...common} question={asked} isClosing={!shown} />
+      {/* Keyed by opening, so each starts empty and is held anew, also one
+          that comes while the last still fades. */}
+      <HoldUntilSeen key={opening.count}>
+        <Ask {...common} question={asked} isClosing={!shown} />
+      </HoldUntilSeen>
     </Dialog>
   );
 }

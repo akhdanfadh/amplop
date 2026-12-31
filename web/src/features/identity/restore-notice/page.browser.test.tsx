@@ -83,7 +83,7 @@ const banner = () => page.getByRole("region", { name: "Maintenance", exact: true
 async function send(typed: string): Promise<void> {
   await userEvent.click(opener());
   await userEvent.fill(field(), typed);
-  await userEvent.keyboard("{Enter}");
+  await userEvent.click(dialog().getByRole("button", { name: "End maintenance", exact: true }));
 }
 
 const unsentText: ChoiceText = {

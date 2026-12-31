@@ -15,7 +15,7 @@ import type {
   ListedSession,
   TotpStatus,
 } from "@/api/generated/model";
-import { unreadMs } from "@/components/ui/alert-dialog";
+import { unseenMs } from "@/components/hold-until-seen";
 import { toQr, totpApi } from "@/features/identity/totp/test/helpers";
 import { sessionFreshMs } from "@/api/session";
 import { buildRouter } from "@/router";
@@ -188,7 +188,7 @@ async function loseCancel(): Promise<{ clock: Clock; question: Locator }> {
   });
   await userEvent.click(button("Cancel setup"));
   await clock.advance(0);
-  await clock.advance(unreadMs);
+  await clock.advance(unseenMs);
   const question = page.getByRole("alertdialog", { name: "Cancel setup?" });
   await userEvent.click(question.getByRole("button", { name: "Cancel setup" }));
   return { clock, question };
@@ -387,7 +387,7 @@ describe("an open page while amplop updates", () => {
       ask: async (clock: Clock) => {
         await userEvent.click(button("Sign out of all other browsers"));
         await clock.advance(0);
-        await clock.advance(unreadMs);
+        await clock.advance(unseenMs);
       },
       press: "Sign out of other browsers",
       says: /Other browsers might still be signed in\. Try again\./,
