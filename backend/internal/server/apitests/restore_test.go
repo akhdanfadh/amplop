@@ -85,9 +85,11 @@ func TestRestoreMessages(t *testing.T) {
 	deployment.StartCopy(t, otherWorker)
 	deployment.WaitForJobs(t)
 
-	// Then, once the member signed in again, the messages say how they ended,
-	// and Gmail holds each once.
+	// Then, once maintenance ended and the member signed in again, the messages
+	// say how they ended, and Gmail holds each once.
 	require.Equal(t, http.StatusUnauthorized, statusOf(t, member, api, "/api/v0/sessions/current"))
+	_, err := deployment.EndMaintenance(t)
+	require.NoError(t, err)
 	member, _ = signInAs(t, api, servertest.MemberEmail, "after the restore")
 	assert.Equal(t, "sent", messageStatus(t, api, member, sending))
 	unknown := readOutgoing(t, api, member, waiting)
@@ -242,6 +244,8 @@ func TestRecordRestore(t *testing.T) {
 
 Once you start amplop:
 - Everyone has to sign in again.
+- amplop is under maintenance: only administrators can sign in, until one of
+  them ends it in the app or you run amplop end-maintenance.
 - Messages that were waiting to be sent when the backup was made will not
   go out. Their senders find them in the Outbox and can send them again.
 `, output)

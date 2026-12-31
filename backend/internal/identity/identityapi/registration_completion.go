@@ -39,7 +39,7 @@ func registerRedeemRegistrationLink(api *httpapi.API, handler registrationHandle
 		Summary:     "Complete Registration",
 		Tags:        []string{tagRegistration},
 		Description: "Creates a member whose email, the one the link was sent to, is verified, when the email given is that one. " +
-			"A link works until it expires or registration closes. Needs no session and signs no one in.",
+			"A link works until it expires or registration closes. Under maintenance every link is refused. Needs no session and signs no one in.",
 		DefaultStatus: http.StatusCreated,
 		Responses:     redeemRegistrationLinkResponses(api),
 	}, handler.handleRedeemRegistrationLink)
@@ -65,7 +65,7 @@ func redeemRegistrationLinkResponses(api *httpapi.API) map[string]*huma.Response
 	notFound.Content[httpapi.ProblemContentType].Example = redeemRegistrationLinkProblem(registration.ErrLinkInvalid)
 
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
-	conflict.Description = "Registration is closed, or the email already has an account."
+	conflict.Description = "Registration is closed, or amplop is under maintenance, or the email already has an account."
 	conflict.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
 		"closed":        {Value: redeemRegistrationLinkProblem(registration.ErrClosed)},
 		"accountExists": {Value: redeemRegistrationLinkProblem(registration.ErrAccountExists)},

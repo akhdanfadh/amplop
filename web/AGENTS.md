@@ -154,7 +154,7 @@ Then the way to keep it, by the value's shape:
 
 - A test never sleeps or waits out one of the app's timers in real time: a poll, a delay, a timeout.
   It fakes the clock with `fakeClock()` and moves it.
-  The one exception is a click in a dialog that asks a question (below).
+  The one exception is a click in an `AlertDialog` (below).
   Only the transport's unit tests call `vi.useFakeTimers` themselves, and one browser test that fakes only the date, with its reason beside the call.
 - A wait that proves nothing happened moves the clock past where it would have happened, then checks with a plain `expect`.
   It never sleeps: a sleep as long as the app's own window comes up short on a busy machine.
@@ -162,7 +162,7 @@ Then the way to keep it, by the value's shape:
   One that closes an overlay, or that holds Ctrl or Cmd, uses `dblClickPlaceOf`, since `dropQuickRepeats` times that one.
   One that must check the page between the two presses sends the second itself, with `detail: 2`, and says why.
   A menu's or a select's button that comes up where the test has just clicked is timed too: the test uses another control first, e.g. fills in a field, or its click may do nothing.
-- A click on a button of a dialog that asks a question waits by itself until the dialog takes presses (`unreadMs`).
+- A click on a button of an `AlertDialog` waits by itself until the dialog takes presses (`unreadMs`).
   Under a fake clock the test first waits for the frame that draws the dialog, `await clock.advance(0)`, then moves the clock, `await clock.advance(unreadMs)`.
 - A CSS transition or animation is real time too.
   A test waits for its end by what React Aria marks, e.g. nothing `data-entering` before a size is read, and a position that moves is read inside a retried assertion: a matcher under `expect.element`, or `expect.poll`.

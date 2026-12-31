@@ -146,13 +146,14 @@ one file alone.
 `make check-app` builds the image, starts it with `docker/compose.yaml`
 as a stack of its own, runs one background job in it, the search index's
 rebuild, and walks the first administrator's setup, two-factor setup,
-and every page that needs no mail in Chromium, failing on anything the
-browser blocks. `make check-upgrade` upgrades such stacks to an image with
-one more migration: in one command, with the database updated first, and
-with several copies replaced one at a time. It fails when a request during
-an upgrade is not answered as the [self-hosting guide](docker/README.md)
-says, or when amplop's container does not read `starting` until amplop
-serves. `make check` leaves both out, since they take minutes.
+and every page that needs no mail or maintenance in Chromium, failing on
+anything the browser blocks. `make check-upgrade` upgrades such stacks to
+an image with one more migration: in one command, with the database
+updated first, and with several copies replaced one at a time. It fails
+when a request during an upgrade is not answered as the
+[self-hosting guide](docker/README.md) says, or when amplop's container
+does not read `starting` until amplop serves. `make check` leaves both
+out, since they take minutes.
 `make check-measure` tries the files that measure amplop, with the
 smallest whole run on a stack of its own: the seeding, the Google
 emulator, the load, and its record, and that the stack reaches neither

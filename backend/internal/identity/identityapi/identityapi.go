@@ -1,6 +1,6 @@
 // Package identityapi registers identity's HTTP operations on the kit:
 // setup, sessions, two-factor authentication, email verification, password
-// reset, registration, members and the system email.
+// reset, registration, members, maintenance, and the system email.
 package identityapi
 
 import (
@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"amplop/internal/identity/emailverification"
+	"amplop/internal/identity/maintenance"
 	"amplop/internal/identity/members"
 	"amplop/internal/identity/passwordreset"
 	"amplop/internal/identity/registration"
@@ -29,6 +30,7 @@ const (
 	tagPasswordReset     = "Password Reset"
 	tagRegistration      = "Registration"
 	tagMembers           = "Members"
+	tagMaintenance       = "Maintenance"
 	tagSystemEmail       = "System Email"
 )
 
@@ -44,7 +46,7 @@ func Checker(sessions *session.Service) httpapi.Checker {
 // lifetimes by, the one the services count by.
 func Register(api *httpapi.API, setups *setup.Service, sessions *session.Service, twoFactor *totp.Service,
 	systemMail *systememail.Service, verification *emailverification.Service, memberService *members.Service,
-	registrations *registration.Service, passwordResets *passwordreset.Service, now func() time.Time) {
+	maintenanceService *maintenance.Service, registrations *registration.Service, passwordResets *passwordreset.Service, now func() time.Time) {
 	addTags(api)
 	addAccessRefusals(api)
 	api.DescribeInputExample(inputExample())
@@ -55,6 +57,7 @@ func Register(api *httpapi.API, setups *setup.Service, sessions *session.Service
 	registerSystemEmail(api, systemMail)
 	registerEmailVerification(api, verification)
 	registerMembers(api, memberService)
+	registerMaintenance(api, sessions, maintenanceService)
 	registerRegistration(api, registrations)
 	registerPasswordReset(api, passwordResets)
 }
@@ -69,6 +72,8 @@ func addTags(api *httpapi.API) {
 	api.AddTag(tagPasswordReset, "Set a forgotten password with an emailed link.")
 	api.AddTag(tagRegistration, "Open or close registration, and create member accounts with emailed links.")
 	api.AddTag(tagMembers, "List, deactivate, and reactivate accounts. Administrators only.")
+	api.AddTag(tagMaintenance, "See whether amplop is under maintenance, and end it. "+
+		"While amplop is under maintenance, Sign In answers a member 403 with type under-maintenance.")
 	api.AddTag(tagSystemEmail, "The instance's own sender of links and notices. Administrators only.")
 }
 

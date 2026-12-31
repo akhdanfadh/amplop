@@ -1,3 +1,4 @@
+import { focusManager } from "@tanstack/react-query";
 import { RouterProvider, type HistoryState } from "@tanstack/react-router";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { page, userEvent, type Locator } from "vite-plus/test/browser/context";
@@ -22,6 +23,7 @@ import { twoFrames } from "@/test/wait";
 
 const created = 201;
 const unauthorized = 401;
+const forbidden = 403;
 const fault = 500;
 
 /**
@@ -780,5 +782,160 @@ describe("the code step where someone is signed in already", () => {
     // Then
     const sent = router.options.context.queryClient.getMutationCache();
     await expect.poll(() => sent.getAll()).toHaveLength(0);
+  });
+});
+
+const maintenanceNotice = () =>
+  page.getByText("amplop is under maintenance. Only administrators can sign in for now.", {
+    exact: true,
+  });
+
+/**
+ * openDuring opens the form while amplop is under maintenance, and returns the
+ * server, and end, which ends it.
+ */
+async function openDuring() {
+  const server = fakeServer();
+  let underMaintenance = true;
+  server.on("GET", "/api/v0/maintenance", () => data({ underMaintenance }));
+  await openSignIn(server);
+  return {
+    server,
+    end: () => {
+      underMaintenance = false;
+    },
+  };
+}
+
+describe("sign-in during maintenance", () => {
+  it("says above the form, before anyone types, who can sign in", async () => {
+    // When
+    await openDuring();
+
+    // Then
+    await expect.element(maintenanceNotice()).toBeVisible();
+    await expect
+      .element(page.getByRole("textbox", { name: "Email address" }))
+      .toBeBelow(maintenanceNotice());
+  });
+
+  // The title takes focus, so what it doesn't read goes unheard.
+  it.each([
+    {
+      what: "the notice",
+      state: {},
+      read: "amplop is under maintenance. Only administrators can sign in for now.",
+    },
+    {
+      what: "the notice after that the session ended",
+      state: { sessionEnded: true },
+      read: "You've been signed out. Sign in to continue. amplop is under maintenance. Only administrators can sign in for now.",
+    },
+  ])("reads $what with the title", async ({ state, read }) => {
+    // Given
+    const server = fakeServer();
+    server.on("GET", "/api/v0/maintenance", () => data({ underMaintenance: true }));
+    const router = await appRouter("/sign-in", server);
+
+    // When
+    await router.navigate({ to: "/sign-in", state });
+    await render(<RouterProvider router={router} />);
+
+    // Then
+    await expect.element(title("Sign in to amplop")).toHaveAccessibleDescription(read);
+  });
+
+  // A live region reads only what changes after it is there (WAI-ARIA 1.2,
+  // "aria-live"), and a title that has focus is not read again.
+  it("announces a notice that comes after the title took focus", async () => {
+    // Given
+    const server = fakeServer();
+    const answer = held();
+    server.on("GET", "/api/v0/maintenance", async () => {
+      await answer.promise;
+      return data({ underMaintenance: true });
+    });
+    await openSignIn(server);
+    await expect.element(title("Sign in to amplop")).toHaveFocus();
+    // Hidden to Vitest while empty, since it draws no box; Chromium lists it.
+    const regions = page.getByRole("status", { includeHidden: true }).elements();
+
+    // When
+    answer.resolve();
+
+    // Then
+    await expect.element(maintenanceNotice()).toBeVisible();
+    const notice = maintenanceNotice().element();
+    expect(regions.filter((region) => region.contains(notice))).toHaveLength(1);
+  });
+
+  it("shows the form and no notice when it can't tell", async () => {
+    // Given
+    const server = fakeServer();
+    const asked = held();
+    server.on("GET", "/api/v0/maintenance", () => {
+      asked.resolve();
+      return problem(fault);
+    });
+
+    // When
+    await openSignIn(server);
+    await asked.promise;
+    await twoFrames();
+
+    // Then
+    await expect.element(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+    expect(maintenanceNotice().query()).toBeNull();
+  });
+
+  it("says under the button why a member can't sign in", async () => {
+    // Given
+    const { server } = await openDuring();
+    server.on("POST", "/api/v0/sessions", () =>
+      problem(forbidden, "/api/v0/problems/under-maintenance", {
+        detail: "You can't sign in during maintenance. Try again later.",
+      }),
+    );
+
+    // When
+    await sendPassword();
+
+    // Then
+    const refusal = page.getByRole("alert");
+    await expect
+      .element(refusal)
+      .toHaveTextContent("You can't sign in during maintenance. Try again later.");
+    await expect.element(refusal).toBeBelow(page.getByRole("button", { name: "Sign in" }));
+  });
+
+  it("says nothing of it to an administrator who is asked for a code", async () => {
+    // Given
+    const { server } = await openDuring();
+    server.on("POST", "/api/v0/sessions", () => data(codeNext, created));
+
+    // When
+    await sendPassword();
+
+    // Then
+    await expect.element(title("Verify your sign-in")).toBeVisible();
+    expect(maintenanceNotice().query()).toBeNull();
+  });
+
+  it("takes the notice away once someone comes back after maintenance ended", async () => {
+    // Given
+    const clock = fakeClock();
+    onTestFinished(() => focusManager.setFocused(undefined));
+    const { end } = await openDuring();
+    await expect.element(maintenanceNotice()).toBeVisible();
+    end();
+    // Past the time an answer counts as fresh.
+    await seconds(clock, 60);
+
+    // When
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+
+    // Then
+    await expect.element(maintenanceNotice()).not.toBeInTheDocument();
   });
 });

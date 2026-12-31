@@ -799,7 +799,7 @@ only then start the rest.
 Starting amplop also starts the database and the search index. Stop it
 first in any case: a running amplop keeps using the content folder it
 opened, even after another took its place. Only Caddy reaches amplop from
-outside, so the site stays closed until the last step. With [your own
+outside, so the site stays closed until the rest starts. With [your own
 proxy](#using-your-own-proxy-instead-of-caddy) it does not: close your
 proxy's route to amplop before the first step, as the comment in the
 steps says.
@@ -814,17 +814,43 @@ mailed; and the rest goes on.
 ```sh
 # With your own proxy: first close its route to amplop, e.g. turn off
 # amplop's server block in nginx and reload nginx. Open it again once
-# the last line has succeeded.
+# the line with `rebuild-search` below has succeeded.
 docker compose stop caddy amplop &&
 docker compose exec -T postgres pg_restore -U amplop -d amplop --clean --if-exists --no-owner --single-transaction < ~/amplop-backups/amplop-2026-11-01.dump &&
 docker compose run --rm --no-deps amplop record-restore &&
 docker compose cp -a - amplop:/var/lib/amplop/content/amplop-content < ~/amplop-backups/amplop-content-2026-11-01.tar &&
-docker compose up -d --wait amplop &&
+docker compose up -d --wait amplop
+```
+
+Passwords and two-factor authentication are again what they were when the
+backup was made. If someone else may know an administrator's password from
+then, or if you ran [`recover-admin`](#administrator-recovery) since the
+backup, replace it now, before the site opens:
+`docker compose exec amplop amplop recover-admin admin@example.com`. If you
+used `--remove-system-email` since the backup, do step 1 of [When system
+email changes](#when-system-email-changes) now instead, and its other steps
+once the site is open: the backup can hold what they undid. Then rebuild the
+search index and start the rest:
+
+```sh
 docker compose exec -T amplop amplop rebuild-search && docker compose up -d
 ```
 
-A line that fails ends the steps there: nothing after it runs. Mend the
-cause, then go on from the line that failed.
+A line that fails ends its block there. Mend the cause, then go on from
+the line that failed, and run the second block only once the first has
+succeeded.
+
+amplop is now under maintenance: its background work runs, but only
+administrators can sign in, and nobody can create an account or reset a
+password. Sign in as an administrator, and follow "See what to check" at the
+top of the page. It leads to Members, Registration, and System email, which
+are as they were when the backup was made. Once they are as you want them,
+press End maintenance there, which asks for your password. Or end it from
+the host, which asks for none:
+
+```sh
+docker compose exec -T amplop amplop end-maintenance
+```
 
 If the command with `--wait` fails, or does not return, see [When amplop is
 not ready](#when-amplop-is-not-ready). Where that section says
@@ -835,9 +861,9 @@ the rebuild.
 The index still holds what changed after the dump was made, including
 the index of anyone who registered since. The restored database gives
 their user ID to the next person who registers, so the site stays closed
-until the rebuild has removed it: the last line starts the rest only if
-the rebuild succeeds. If it fails, fix the cause and run that line
-again. When it says that it stopped waiting, [the rebuild goes
+until the rebuild has removed it: the line with `rebuild-search` starts
+the rest only if the rebuild succeeds. If it fails, fix the cause and run
+that line again. When it says that it stopped waiting, [the rebuild goes
 on](#the-search-index): run the line again. It rebuilds every member's
 index once more, and starts the rest when that succeeds.
 
@@ -896,14 +922,16 @@ docker compose run --rm --no-deps amplop record-restore
 
 Then follow the steps above from `docker compose up -d --wait amplop`.
 That start signs everyone out, ends every link sent before, and sends no
-message that was waiting; the line after it rebuilds the search index
+message that was waiting. It puts amplop under maintenance too, until you
+end it as above. The line with `rebuild-search` rebuilds the search index
 before Caddy opens the site.
 
 If you forget it, amplop can send such a message a second time, and a
-session someone ended, or a link someone used, works again. Record it as
-soon as you notice, with amplop stopped: the messages already sent stay
-sent, and amplop then takes the time it last ran for the time of the
-backup.
+session someone ended, or a link someone used, works again. amplop is then
+not under maintenance either, so someone deactivated since the backup can
+sign in. Record it as soon as you notice, with amplop stopped: the messages
+already sent stay sent, and amplop then takes the time it last ran for the
+time of the backup.
 
 ## Message content
 
@@ -1040,7 +1068,8 @@ the database: it asks for no amplop session, old password, two-factor
 code, or setup token. Members cannot be recovered this way.
 
 An administrator who only forgot their password can use password reset
-instead, once their email address is verified. Setup does not verify
+instead, once their email address is verified, but not while amplop is
+under maintenance after a [restore](#backups). Setup does not verify
 the first administrator's address, so one who forgets their password
 before verifying it needs this command.
 
@@ -1123,6 +1152,7 @@ If nobody did, do this in order:
    amplop keeps no copy to go back to, so you need the mail account's password, or a new one from your mail provider.
    Then send a test message: step 3 needs password reset links, which go through this mail server.
 3. Let the members who should have an account back in, one at a time, each while you speak to them, in person or by phone. An address you know does not prove that its owner uses the account.
+   While amplop is under maintenance after a [restore](#backups), end that first: until then no member can reset a password or sign in.
    Reactivate the account, and have them choose a new password at once with "Forgot password?" on the sign-in page, and sign in with it. If no email comes, see [Limits](#limits).
    If the link or the new password does not work, deactivate the account and start again with this member.
    If amplop asks for a code they can't give, deactivate it and leave it so: amplop can't remove two-factor authentication from a member's account yet.
@@ -1244,8 +1274,9 @@ docker compose exec -T postgres psql -U amplop amplop -c 'SELECT email FROM user
 ## Audit log
 
 amplop records some changes to accounts and instance settings, each run of
-[`clear-limits`](#limits), and each [restore](#backups) it prepared the
-database after (`database-restored`), in the `audit_events` table, e.g. a
+[`clear-limits`](#limits), each [restore](#backups) it prepared the
+database after (`database-restored`), and the end of the maintenance that
+follows one (`maintenance-ended`), in the `audit_events` table, e.g. a
 member's deactivation or a save of the system email settings. Not every
 change is recorded. An event says what happened and who was involved,
 never the values saved or any credential. For a `system-email-saved` nobody
@@ -1256,8 +1287,8 @@ you trust made, see [When system email changes](#when-system-email-changes).
 | `id` | The event's number, increasing with each event |
 | `occurred_at` | When it happened |
 | `action` | What happened, e.g. `system-email-saved` |
-| `actor_user_id` | The member who did it; empty for the host operator, e.g. `recover-admin` or `clear-limits`, for amplop itself, e.g. `database-restored`, or someone without a session, e.g. a person following an emailed link |
-| `target_user_id` | The account it was done to; empty for a change to the whole instance, e.g. a setting, `clear-limits`, or `database-restored` |
+| `actor_user_id` | The member who did it; empty for the host operator, e.g. `recover-admin`, `clear-limits`, or `end-maintenance`, for amplop itself, e.g. `database-restored`, or someone without a session, e.g. a person following an emailed link |
+| `target_user_id` | The account it was done to; empty for a change to the whole instance, e.g. a setting, `clear-limits`, `database-restored`, or `maintenance-ended` |
 
 To list the newest events:
 
@@ -1345,7 +1376,8 @@ account. To let others join, the administrator, once two-factor
 authentication is set up, opens Settings, saves the system email settings,
 sends a test message that passes, and opens registration there. Visitors
 then find "Create an account" on the sign-in page and get their sign-up
-link by email.
+link by email. While amplop is under maintenance after a
+[restore](#backups), nobody can join, also when registration is open.
 
 Anyone who can reach your domain can join, and each member adds storage
 and sync work to the server. If only some people should join, close

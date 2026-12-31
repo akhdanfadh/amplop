@@ -125,6 +125,19 @@ export function useSignedInSession(): CurrentSession | undefined {
 }
 
 /**
+ * useLiveSession returns the signed-in member's session as the server last
+ * gave it, or undefined, for what must notice a change while it is open, e.g.
+ * the end of maintenance: it reads the session again when the window regains
+ * focus. It adds no request as the page draws: the guard has read the session
+ * by then.
+ */
+export function useLiveSession(): CurrentSession | undefined {
+  return useGetCurrentSession({
+    query: { refetchOnMount: false, refetchOnReconnect: false },
+  }).data?.data;
+}
+
+/**
  * The reads that describe a session rather than the member's data: the
  * session itself, its two-factor status, and the browsers signed in.
  */

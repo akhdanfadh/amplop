@@ -73,6 +73,9 @@ var commands = []command{
 	{name: "record-restore", run: func(ctx context.Context, _ []string, _ *slog.Logger) error {
 		return recordRestore(ctx, os.Stdout)
 	}},
+	{name: "end-maintenance", run: func(ctx context.Context, _ []string, _ *slog.Logger) error {
+		return endMaintenance(ctx, os.Stdout)
+	}},
 	{name: "check-health", run: func(ctx context.Context, _ []string, _ *slog.Logger) error {
 		return checkCopy(ctx, healthPath, healthTimeout)
 	}},

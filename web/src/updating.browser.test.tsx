@@ -40,6 +40,7 @@ import {
   memberSession,
   noCopy,
   problem,
+  testedSystemEmail,
   updatingDetail,
   type Copy,
 } from "@/test/server";
@@ -275,12 +276,16 @@ describe("an open page while amplop updates", () => {
     },
   );
 
-  it("puts the banner over those for syncing stopped and for the setup still owed", async () => {
-    // Given a member whose address is not verified, and whose amplop no longer
-    // syncs.
-    const api = serve({ ...memberSession, emailVerified: false });
+  // DESIGN.md "Feedback" gives the order.
+  it("puts the banner over those for syncing stopped, maintenance, a change of system email, and the setup still owed", async () => {
+    // Given an administrator whose address is not verified, and whose amplop no
+    // longer syncs, is under maintenance, and had its system email changed.
+    const api = serve({ ...adminSession, emailVerified: false, underMaintenance: true });
     api.server.on("GET", "/api/v0/connected-accounts", () =>
       data({ accounts: api.accounts, syncStopped: true }),
+    );
+    api.server.on("GET", "/api/v0/system-email", () =>
+      data({ settings: { ...testedSystemEmail, changeShownUntil: "2026-11-19T09:38:00Z" } }),
     );
     const { clock, copy } = await open(inbox, api);
     await expect.element(landmark("Setup reminders")).toBeVisible();
@@ -290,7 +295,9 @@ describe("an open page while amplop updates", () => {
 
     // Then
     await expect.element(landmark("Mail sync stopped")).toBeBelow(banner());
-    await expect.element(landmark("Setup reminders")).toBeBelow(landmark("Mail sync stopped"));
+    await expect.element(landmark("Maintenance")).toBeBelow(landmark("Mail sync stopped"));
+    await expect.element(landmark("System email changed")).toBeBelow(landmark("Maintenance"));
+    await expect.element(landmark("Setup reminders")).toBeBelow(landmark("System email changed"));
   });
 
   it("puts the banner under the one for an ended session in a window over the whole page", async () => {

@@ -831,9 +831,9 @@ go run ./cmd/amplop export-openapi ../api/generated/openapi.json
 
 Handlers map known service errors with `NewProblem`, or with `NewFailure`
 for an expected 5xx failure, choosing safe public text and a stable type: an
-explicitly mapped 503 can explain maintenance. Unclassified errors are
-returned as is and become a fixed 500 `internal-error`. One that the
-request's own deadline caused becomes a 503 `service-busy` instead, which
+explicitly mapped 503 can say why a service is not available. Unclassified
+errors are returned as is and become a fixed 500 `internal-error`. One that
+the request's own deadline caused becomes a 503 `service-busy` instead, which
 is not the 503 `updating` of a copy that is not ready (for both see
 [Timeouts and shutdown](#timeouts-and-shutdown)), and one that is the
 cancellation of a request whose client left is logged at info level with
@@ -1028,16 +1028,17 @@ into `AMPLOP_DATABASE_URL` and `AMPLOP_DATABASE_PASSWORD`.
 In PostgreSQL's `pg_stat_activity`, a copy's own connections show as
 `amplop` and its role, then, for a copy that runs jobs, its
 `AMPLOP_WORKER_NAME`, e.g. `amplop api` or `amplop all worker`;
-`migrate`'s, `record-restore`'s, `recover-admin`'s, and `clear-limits`'s
-show as `amplop migrate`, `amplop record-restore`, `amplop recover-admin`,
-and `amplop clear-limits`. A
+`migrate`'s, `record-restore`'s, `end-maintenance`'s, `recover-admin`'s, and
+`clear-limits`'s show as `amplop migrate`, `amplop record-restore`,
+`amplop end-maintenance`, `amplop recover-admin`, and `amplop clear-limits`. A
 copy that updates the database at its start shows as `amplop migrate` too,
 and so does the seeding tool's update. A copy's DBOS client's connections
 show as the copy's own name and `dbos client`, e.g.
 `amplop api dbos client` or `amplop all worker dbos client`, and its DBOS
 worker's, in a copy that runs jobs, as the same and `dbos worker`, e.g.
-`amplop all worker dbos worker`; `recover-admin`'s and `rebuild-search`'s
-show as `amplop recover-admin dbos client` and
+`amplop all worker dbos worker`; `end-maintenance`'s, `recover-admin`'s, and
+`rebuild-search`'s show as `amplop end-maintenance dbos client`,
+`amplop recover-admin dbos client`, and
 `amplop rebuild-search dbos client`. The connection that holds a copy's
 [lock on its name](#which-worker-resumes-what) shows as `amplop name-lock`
 and the name, e.g. `amplop name-lock worker`; the one that holds the
@@ -2137,8 +2138,8 @@ takes about a minute.
 The Go code in `backend/internal` has one package per feature for its
 rules, in two areas: `identity/` (accounts, members, first-administrator
 setup, administrator recovery, sign-in, two-factor, registration, email
-verification, password reset, system email) and `mail/` (connected
-mailboxes and what is in them). One package per technology connects
+verification, password reset, system email, maintenance) and `mail/`
+(connected mailboxes and what is in them). One package per technology connects
 those rules to the outside world, and each sits in the area it serves.
 The HTTP handlers sit in each area, `identity/identityapi` and
 `mail/mailapi`, on the HTTP kit `infra/httpapi`; so does the database
@@ -2299,7 +2300,8 @@ every feature of the area, for `server` to mount.
   `mail.New` builds every feature whatever the settings: without a
   Google client, one that needs Gmail refuses what needs it.
   `identity.RecoverAdmin` builds administrator recovery alone, from the
-  pool and the job client, and runs `recover-admin` in `identitycli`.
+  pool and the job client, and runs `recover-admin` in `identitycli`, and
+  `identity.EndMaintenance` maintenance alone, for `end-maintenance`.
 - `server` runs a copy of amplop in a role. `Run` takes its settings,
   clock, logger, and listener as values, answers that the copy is not
   ready, updates the database, takes the copy lock, opens the database,
@@ -2316,7 +2318,8 @@ every feature of the area, for `server` to mount.
   export-openapi` and the server tests' spec. `RecoverAdmin` opens the
   database and the job client for `recover-admin` and runs identity's
   recovery on the console it is handed, for the command and the server
-  tests alike. `ClearLimits` empties the table of attempts for
+  tests alike. `EndMaintenance` opens the same two for `end-maintenance` and
+  says what the end did. `ClearLimits` empties the table of attempts for
   `clear-limits` and records that in the audit log. `Migrate` updates
   the database with both areas' steps after a restore, for `amplop
   migrate` and a copy's start, and `RecordRestore` records a restore for
@@ -2328,8 +2331,9 @@ every feature of the area, for `server` to mount.
   `sensitive.Text`.
 - `cmd/amplop` is the command line: it reads the settings, takes the
   port, and calls `server` for `amplop start`, for `migrate`, for
-  `record-restore`, for `clear-limits`, and for `recover-admin`, where it
-  keeps only the terminal's echo; the other commands live there.
+  `record-restore`, for `end-maintenance`, for `clear-limits`, and for
+  `recover-admin`, where it keeps only the terminal's echo; the other
+  commands live there.
 - `internal/seed` makes the made-up members and mail to measure on, and
   writes them through both areas' stores. `cmd/amplop-seed` is its command
   line. Neither ships.

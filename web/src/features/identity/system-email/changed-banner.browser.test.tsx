@@ -153,7 +153,7 @@ describe("SystemEmailChanged", () => {
   // DESIGN.md "Feedback", "Banners", gives the order.
   it("stands under the conditions of the moment and above the setup reminders", async () => {
     // Given an administrator who still owes a setup step, while syncing has
-    // stopped, the lowest condition of the moment.
+    // stopped, a condition of the moment.
     const server = fakeServer({ ...adminSession, emailVerified: false });
     answers(server, changed);
     server.on("GET", "/api/v0/connected-accounts", () => data({ accounts: [], syncStopped: true }));

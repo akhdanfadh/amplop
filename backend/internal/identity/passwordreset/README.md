@@ -18,6 +18,7 @@ sequenceDiagram
     participant Mail as systememail.Service
     Visitor->>API: ask for a link, with an email
     API->>Service: Request
+    Note over Service: refused for every email while amplop is under maintenance
     Service->>Store: RecordPasswordResetRequest
     Note over Store: one transaction: the client's limit, the attempt and the saved link job
     API-->>Visitor: requested, the same for every email

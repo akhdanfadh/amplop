@@ -109,7 +109,7 @@ describe("completeEnd", () => {
     });
   });
 
-  it("asks for an administrator when registration is closed", () => {
+  it("says that a new link is needed when registration is closed", () => {
     const closed = refusal(
       "POST",
       409,
@@ -120,7 +120,7 @@ describe("completeEnd", () => {
     expect(completeEnd(closed, "refused")).toEqual({
       title: "Registration is closed",
       message:
-        "Registration is closed, and links sent before it closed no longer work. Ask an administrator to open it again.",
+        "Registration is closed, and links sent before it closed no longer work. You'll need a new link once registration is open again.",
       links: ["sign-in"],
     });
   });

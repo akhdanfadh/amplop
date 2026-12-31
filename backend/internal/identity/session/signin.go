@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"amplop/internal/identity/account"
+	"amplop/internal/identity/maintenance"
 	"amplop/internal/identity/totp"
 	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/util/emailaddress"
@@ -44,12 +45,17 @@ type SignInInput struct {
 	Replaced sensitive.Text
 }
 
-// SignInState is the current password hash, factor, and status, read with
-// the user locked.
+// SignInState is the current password hash, role, factor, and status, read
+// with the user locked, and whether amplop is under maintenance, read without
+// a lock.
 type SignInState struct {
 	PasswordHash passwordhash.Hash
+	Role         account.Role
 	Factor       *totp.Factor
 	Deactivated  bool
+	// UnderMaintenance is read without a lock;
+	// [maintenance.Service.CheckEnded] says why that is safe.
+	UnderMaintenance bool
 }
 
 // SignInChange saves exactly one of Session or Challenge, selected by Step.
@@ -81,8 +87,9 @@ func replacedSession(secret sensitive.Text) [sha256.Size]byte {
 // (OWASP ASVS 5.0.0, 7.2.4). A challenge ends none, for the browser is still
 // signed in as before until the code is right, and neither does a refusal.
 // It returns [emailaddress.ErrInvalid] for an invalid email without
-// reserving a throttle attempt, and [account.ErrDeactivated] for the right
-// password of a deactivated account.
+// reserving a throttle attempt, [maintenance.ErrActive] for the right
+// password of a member while amplop is under maintenance, and
+// [account.ErrDeactivated] for the right password of a deactivated account.
 //
 // DESIGN: the replaced session ends without a check of who owns it. Whoever
 // sends its cookie can already end it by signing out, so this gives them
@@ -113,6 +120,12 @@ func (s *Service) StartSignIn(ctx context.Context, input SignInInput) (SignedIn,
 		// that the account is deactivated.
 		if state.Deactivated {
 			return SignInChange{}, account.ErrDeactivated
+		}
+		// Checked after the password, so only someone who knows it learns that
+		// the account is a member's, and after the deactivation, which the
+		// end of maintenance does not lift.
+		if maintenance.KeepsOut(state.Role, state.UnderMaintenance) {
+			return SignInChange{}, maintenance.ErrActive
 		}
 
 		// The current factor determines whether a second sign-in step is required.

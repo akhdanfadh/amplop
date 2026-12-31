@@ -11,12 +11,16 @@ import (
 )
 
 // currentSession is the signed-in account, whether it is an administrator
-// without two-factor authentication, and whether its email is verified.
+// without two-factor authentication, whether its email is verified, and
+// whether amplop is under maintenance.
 type currentSession struct {
 	Email         string       `json:"email"`
 	Role          account.Role `json:"role" enum:"member,admin"`
 	TOTPRequired  bool         `json:"totpRequired" doc:"Whether this is an administrator whose two-factor authentication is not on. The server refuses nothing for it."`
 	EmailVerified bool         `json:"emailVerified" doc:"Whether the account proved control of its email address with a verification link."`
+	// UnderMaintenance comes with the session, so a client has it before it
+	// draws a signed-in page.
+	UnderMaintenance bool `json:"underMaintenance" doc:"Whether amplop is under maintenance: only administrators can then use it."`
 }
 
 // registerGetCurrentSession adds the signed-in account operation.
@@ -37,6 +41,7 @@ func (h sessionHandler) handleGetCurrentSession(ctx context.Context, _ *struct{}
 	return httpapi.Data(currentSession{
 		Email: identity.User.Email, Role: identity.User.Role,
 		TOTPRequired: identity.TOTPRequired, EmailVerified: identity.EmailVerified,
+		UnderMaintenance: identity.UnderMaintenance,
 	}), nil
 }
 

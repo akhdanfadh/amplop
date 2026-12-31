@@ -1,5 +1,6 @@
+import { onlineManager } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { render } from "vitest-browser-react";
 import {
@@ -11,12 +12,14 @@ import { expectSignInForm } from "@/features/identity/test/helpers";
 import { appRouter } from "@/test/app-router";
 import { fakeClock } from "@/test/clock";
 import { focusRingCut } from "@/test/focus-ring";
-import { data, fakeServer, lose, memberSession, problem, type Server } from "@/test/server";
+import { data, fakeServer, held, lose, memberSession, problem, type Server } from "@/test/server";
+import { twoFrames } from "@/test/wait";
 
 // The tests of a visitor's password reset pages, /forgot-password and
 // /reset-password, through the app's own routes.
 
 const accepted = 202;
+const forbidden = 403;
 const notFound = 404;
 const unprocessable = 422;
 const serverError = 500;
@@ -542,5 +545,155 @@ describe("the password reset pages in a browser signed in to another account", (
 
     // Then
     await expectSignInForm();
+  });
+});
+
+const emailField = () => page.getByRole("textbox", { name: "Email address" });
+const checkingWords = () => page.getByText("Checking whether password resets are on...");
+const resetsOff = () =>
+  page.getByRole("heading", { name: "Password resets are off during maintenance" });
+
+describe("the page that asks for a reset link, during maintenance", () => {
+  it("shows no form, and says where an administrator finds the way in", async () => {
+    // Given
+    const server = requesting();
+    server.on("GET", "/api/v0/maintenance", () => data({ underMaintenance: true }));
+
+    // When
+    await open("/forgot-password", server);
+
+    // Then
+    await expect.element(resetsOff()).toBeVisible();
+    await expect.element(page.getByText("Try again later.", { exact: true })).toBeVisible();
+    await expect
+      .element(
+        page.getByText(
+          "If you're an administrator and can't sign in, see \"Administrator recovery\" in amplop's self-hosting guide.",
+          { exact: true },
+        ),
+      )
+      .toBeVisible();
+    await expect.element(page.getByRole("link", { name: "Back to sign in" })).toBeVisible();
+    expect(emailField().query()).toBeNull();
+  });
+
+  it("waits for the answer before it shows the form", async () => {
+    // Given
+    const server = requesting();
+    const answer = held();
+    server.on("GET", "/api/v0/maintenance", async () => {
+      await answer.promise;
+      return data({ underMaintenance: false });
+    });
+    await open("/forgot-password", server);
+    await expect.element(checkingWords()).toBeVisible();
+    expect(emailField().query()).toBeNull();
+
+    // When
+    answer.resolve();
+
+    // Then
+    await expect.element(emailField()).toBeVisible();
+    expect(checkingWords().query()).toBeNull();
+  });
+
+  it("starts at the title once the answer says that resets are off", async () => {
+    // Given
+    const server = requesting();
+    const answer = held();
+    server.on("GET", "/api/v0/maintenance", async () => {
+      await answer.promise;
+      return data({ underMaintenance: true });
+    });
+    await open("/forgot-password", server);
+    await expect.element(checkingWords()).toBeVisible();
+
+    // When
+    answer.resolve();
+
+    // Then
+    await expect.element(resetsOff()).toHaveFocus();
+  });
+
+  // React Query holds back a read while the browser says it is offline, unless
+  // told otherwise, and the page would wait without a word.
+  it("shows the form offline, whose failure says so", async () => {
+    // Given
+    const server = requesting();
+    server.on("GET", "/api/v0/maintenance", () => lose());
+    onTestFinished(() => onlineManager.setOnline(true));
+    onlineManager.setOnline(false);
+
+    // When
+    await open("/forgot-password", server);
+
+    // Then
+    await expect.element(emailField()).toBeVisible();
+  });
+
+  it("shows the form when it can't tell, and keeps what was typed while it asks again", async () => {
+    // Given
+    const server = requesting();
+    server.on("GET", "/api/v0/maintenance", () => problem(serverError));
+    const router = await open("/forgot-password", server);
+    await userEvent.type(emailField(), "ana@example.com");
+    const asked = held();
+    const answer = held();
+    server.on("GET", "/api/v0/maintenance", async () => {
+      asked.resolve();
+      await answer.promise;
+      return problem(serverError);
+    });
+
+    // When
+    const reread = router.options.context.queryClient.invalidateQueries();
+    await asked.promise;
+    await twoFrames();
+
+    // Then
+    expect(emailField().element()).toHaveValue("ana@example.com");
+    expect(emailField().element()).toHaveFocus();
+    answer.resolve();
+    await reread;
+    await expect.element(emailField()).toHaveValue("ana@example.com");
+  });
+
+  it("says that resets are off once a request is refused for it", async () => {
+    // Given
+    const server = fakeServer();
+    server.on("GET", "/api/v0/maintenance", () => problem(serverError));
+    server.on("POST", "/api/v0/password-reset/links", () =>
+      problem(forbidden, "/api/v0/problems/under-maintenance", {
+        detail: "Password resets are off during maintenance. Try again later.",
+      }),
+    );
+    await open("/forgot-password", server);
+
+    // When
+    await userEvent.type(emailField(), "ana@example.com");
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect
+      .element(page.getByRole("alert"))
+      .toHaveTextContent("Password resets are off during maintenance. Try again later.");
+  });
+
+  it("keeps the answer to a request sent before maintenance began", async () => {
+    // Given
+    const server = requesting();
+    const router = await open("/forgot-password", server);
+    await userEvent.type(emailField(), "ana@example.com");
+    await userEvent.keyboard("{Enter}");
+    const sent = page.getByRole("heading", { name: "Check your email" });
+    await expect.element(sent).toBeVisible();
+    server.on("GET", "/api/v0/maintenance", () => data({ underMaintenance: true }));
+
+    // When
+    await router.options.context.queryClient.invalidateQueries();
+    await twoFrames();
+
+    // Then
+    expect(sent.query()).not.toBeNull();
   });
 });

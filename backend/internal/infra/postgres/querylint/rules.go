@@ -27,6 +27,7 @@ var tableRules = rules{
 		"transient.registration_links":        identityQueries + "registration.sql",
 		"system_email":                        identityQueries + "systememail.sql",
 		"system_email_replacements":           identityQueries + "systememail.sql",
+		"maintenance":                         identityQueries + "maintenance.sql",
 		// What mail may know of a member, over users.
 		"members": identityQueries,
 		// What mail may know of a session, over sessions.
@@ -52,7 +53,8 @@ var tableRules = rules{
 		"recorded_restore":    kitQueries + "restore.sql",
 	},
 
-	// The tables that hold one row an administrator sets.
+	// The tables that hold one row an administrator sets. maintenance is not
+	// among them: the session check reads it in session.sql's own statement.
 	settingsTables: []string{"registration", "system_email"},
 
 	// The tables that hold a message's content: the text of its parts, its
