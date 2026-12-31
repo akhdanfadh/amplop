@@ -59,8 +59,7 @@ export function completeEnd(err: ApiError, earlier: EarlierTries): Ended | undef
   if (registrationClosed(err))
     return {
       title: "Registration is closed",
-      // Closing deletes every link, and so does the restore that puts amplop
-      // under maintenance, so this one can't work again.
+      // Closing deletes every link, so this one can't work again.
       message:
         earlier === "unknown"
           ? "This link no longer works, but an earlier try might have created your account: sign in with the password you sent then. If that doesn't work, ask an administrator."

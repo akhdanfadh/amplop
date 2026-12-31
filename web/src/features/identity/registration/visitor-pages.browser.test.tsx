@@ -1,3 +1,4 @@
+import { onlineManager } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { describe, expect, it } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
@@ -9,11 +10,14 @@ import {
 } from "@/api/generated/model";
 import { expectSignInForm } from "@/features/identity/test/helpers";
 import { appRouter } from "@/test/app-router";
+import { askMaintenanceMs } from "@/api/updating";
+import { fakeClock } from "@/test/clock";
 import { data, fakeServer, held, lose, memberSession, problem, type Server } from "@/test/server";
 
 // The tests of a visitor's registration pages, /register and
 // /register/complete, through the app's own routes.
 
+const forbidden = 403;
 const notFound = 404;
 const conflict = 409;
 const unprocessable = 422;
@@ -589,5 +593,171 @@ describe("the registration pages in a browser signed in to another account", () 
 
     // Then
     await expectSignInForm();
+  });
+});
+
+const signUpLink = "/register/complete#secret=abc";
+const offDuringMaintenance = () =>
+  page.getByRole("heading", { name: "You can't create an account during maintenance" });
+const createAccount = () => page.getByRole("button", { name: "Create account" });
+
+/**
+ * maintained returns a visitor's server, under maintenance until the test
+ * says otherwise.
+ */
+function maintained() {
+  const server = fakeServer();
+  const state = { server, under: true };
+  server.on("GET", "/api/v0/maintenance", () => data({ underMaintenance: state.under }));
+  return state;
+}
+
+/**
+ * heldBack is maintained whose answers wait until answer is resolved.
+ */
+function heldBack() {
+  const answer = held();
+  const { server } = maintained();
+  server.on("GET", "/api/v0/maintenance", async (_, earlier) => {
+    await answer.promise;
+    return earlier();
+  });
+  return { server, answer };
+}
+
+describe("the page of a sign-up link, during maintenance", () => {
+  it("shows no form, and the form by itself once maintenance ends", async () => {
+    // Given
+    const clock = fakeClock();
+    const state = maintained();
+    await open(signUpLink, state.server);
+    await expect.element(offDuringMaintenance()).toBeVisible();
+    await expect
+      .element(
+        page.getByText(
+          "Keep this tab open, and the form to create your account appears once maintenance ends.",
+        ),
+      )
+      .toBeVisible();
+    expect(createAccount().query()).toBeNull();
+
+    // When
+    state.under = false;
+    await clock.advance(askMaintenanceMs);
+
+    // Then
+    await expect.element(createAccount()).toBeVisible();
+    await expect.element(offDuringMaintenance()).not.toBeInTheDocument();
+  });
+
+  it("asks at once whether maintenance has ended as the tab shows", async () => {
+    // Given
+    const clock = fakeClock();
+    const state = maintained();
+    await open(signUpLink, state.server);
+    await expect.element(offDuringMaintenance()).toBeVisible();
+    state.under = false;
+
+    // When
+    window.dispatchEvent(new Event("visibilitychange"));
+    await clock.advance(0);
+
+    // Then
+    await expect.element(createAccount()).toBeVisible();
+  });
+
+  it("says that it checks until the first answer comes", async () => {
+    // Given
+    const { server } = heldBack();
+
+    // When
+    await open(signUpLink, server);
+
+    // Then
+    await expect
+      .element(page.getByText("Checking whether you can create an account..."))
+      .toBeVisible();
+    expect(createAccount().query()).toBeNull();
+  });
+
+  it("starts at the title once the first answer comes", async () => {
+    // Given
+    const { server, answer } = heldBack();
+    await open(signUpLink, server);
+    await expect
+      .element(page.getByText("Checking whether you can create an account..."))
+      .toBeVisible();
+
+    // When
+    answer.resolve();
+
+    // Then
+    await expect.element(offDuringMaintenance()).toHaveFocus();
+  });
+
+  // React Query holds back a read while the browser says it is offline, unless
+  // told otherwise, and the page would wait without a word.
+  it("shows the form offline, whose failure says so", async () => {
+    // Given
+    const { server } = maintained();
+    server.on("GET", "/api/v0/maintenance", () => lose());
+    onlineManager.setOnline(false);
+
+    // When
+    await open(signUpLink, server);
+
+    // Then
+    await expect.element(createAccount()).toBeVisible();
+  });
+
+  it("shows the form when it can't tell", async () => {
+    // Given
+    const { server } = maintained();
+    server.on("GET", "/api/v0/maintenance", () => problem(badGateway));
+
+    // When
+    await open(signUpLink, server);
+
+    // Then
+    await expect.element(createAccount()).toBeVisible();
+  });
+
+  it("asks again when an earlier page of the tab read that there is none", async () => {
+    // Given
+    const state = maintained();
+    state.under = false;
+    const router = await open("/sign-in", state.server);
+    await expect.element(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+
+    // When
+    state.under = true;
+    await router.navigate({ to: "/register/complete", hash: "secret=abc" });
+
+    // Then
+    await expect.element(offDuringMaintenance()).toBeVisible();
+  });
+
+  it("keeps the form and what was typed when maintenance starts after it shows, and says why it is refused", async () => {
+    // Given
+    const clock = fakeClock();
+    const state = maintained();
+    state.under = false;
+    const detail = "You can't create an account during maintenance. Try again afterwards.";
+    state.server.on("POST", redeemPath, () =>
+      problem(forbidden, "/api/v0/problems/under-maintenance", { detail }),
+    );
+    await open(signUpLink, state.server);
+    await fillCompleteForm("ana@example.com");
+
+    // When
+    state.under = true;
+    await clock.advance(askMaintenanceMs);
+    await userEvent.click(createAccount());
+
+    // Then
+    await expect.element(page.getByText(new RegExp(detail.replaceAll(".", "\\.")))).toBeVisible();
+    await expect
+      .element(page.getByRole("textbox", { name: "Email address" }))
+      .toHaveValue("ana@example.com");
   });
 });

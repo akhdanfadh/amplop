@@ -2,15 +2,16 @@ import { describe, expect, it, vi, type MockInstance } from "vite-plus/test";
 import { fakeClock } from "@/test/clock";
 import {
   getFinishTOTPEnrollmentUrl,
+  getGetMaintenanceUrl,
   getGetReadyUrl,
   requestPasswordResetLink,
 } from "./generated/amplop";
 import { ResponseHealthStatus } from "./generated/model";
 import { userMessage } from "./problem";
 import { ApiError, cookieReplacingPaths, onUnauthorized, readyPath, transport } from "./transport";
-import { data, noCopy, updating } from "@/test/server";
+import { data, noCopy, problem as refusedWith, updating } from "@/test/server";
 import { settled } from "@/test/settled";
-import { currentReadiness, shownAfterMs } from "./updating";
+import { askMaintenanceMs, currentReadiness, shownAfterMs } from "./updating";
 
 const url = "/api/v0/health";
 const init = { schema: ResponseHealthStatus };
@@ -20,6 +21,7 @@ const httpStatus = {
   created: 201,
   noContent: 204,
   unauthorized: 401,
+  forbidden: 403,
   conflict: 409,
   unprocessable: 422,
   badGateway: 502,
@@ -648,6 +650,119 @@ describe("a read while amplop updates", () => {
 
     // Then
     expect(read.as).toMatchObject({ status: 503, method: "GET" });
+  });
+});
+
+/**
+ * serveKeptOut answers a member whom maintenance keeps out, whose question
+ * whether it has ended gets each of answers in turn, the last one from then on.
+ * The member is let in from the question on after which only the last answer is
+ * left, so a read that goes on too early is answered.
+ */
+function serveKeptOut(...answers: (() => Response)[]): void {
+  let out = true;
+  vi.stubGlobal("fetch", async (address: string) => {
+    if (address === getGetMaintenanceUrl()) {
+      const next = answers.length > 1 ? answers.shift() : answers[0];
+      out = answers.length > 1;
+      return next?.();
+    }
+    return out ? refusedWith(httpStatus.forbidden, "/api/v0/problems/session-on-hold") : healthy();
+  });
+}
+
+describe("a read while maintenance keeps the member out", () => {
+  it("waits through a question that fails", async () => {
+    // Given
+    const clock = fakeClock();
+    serveKeptOut(noCopy, () => data({ underMaintenance: false }));
+    const read = settled(transport(url, init));
+
+    // When
+    await clock.advance(askMaintenanceMs);
+
+    // Then
+    expect(read.as).toBe("pending");
+  });
+
+  it("goes on once amplop says that maintenance has ended, also after a question that failed", async () => {
+    // Given
+    const clock = fakeClock();
+    serveKeptOut(noCopy, () => data({ underMaintenance: false }));
+    const read = settled(transport(url, init));
+    await clock.advance(askMaintenanceMs);
+
+    // When
+    await clock.advance(askMaintenanceMs);
+
+    // Then
+    expect(read.as).toBe("done");
+  });
+
+  it("goes only after a request that began to replace the session cookie meanwhile", async () => {
+    // Given a held read, then the end of maintenance, which the tab has not
+    // heard of, and the write that replaces the cookie, its answer still to come.
+    const clock = fakeClock();
+    const finish = cookieReplacingPaths[0];
+    const sent: string[] = [];
+    let out = true;
+    let answerFinish: (() => void) | undefined;
+    vi.stubGlobal("fetch", async (address: string) => {
+      if (address === getGetMaintenanceUrl()) return data({ underMaintenance: out });
+      sent.push(address);
+      if (address === finish)
+        return new Promise((resolve) => (answerFinish = () => resolve(noContent())));
+      return out
+        ? refusedWith(httpStatus.forbidden, "/api/v0/problems/session-on-hold")
+        : healthy();
+    });
+    const read = settled(transport(url, init));
+    await clock.advance(0);
+    out = false;
+    const write = settled(transport(finish, { method: "POST" }));
+    sent.length = 0;
+
+    // When the tab hears of the end, and then the write's answer comes.
+    await clock.advance(askMaintenanceMs);
+    const atTheEnd = { state: currentReadiness(), sent: [...sent] };
+    answerFinish?.();
+    await clock.advance(0);
+
+    // Then: sent at the end, the read would have carried the old cookie.
+    expect(atTheEnd).toEqual({ state: "ready", sent: [finish] });
+    expect(sent).toEqual([finish, url]);
+    expect([write.as, read.as]).toEqual(["done", "done"]);
+  });
+
+  it("ends with its caller's reason as the caller gives up", async () => {
+    // Given
+    const clock = fakeClock();
+    serveKeptOut(() => data({ underMaintenance: true }));
+    const caller = new AbortController();
+    const read = settled(transport(url, { ...init, signal: caller.signal }));
+    await clock.advance(0);
+    const reason = new Error("left the page");
+
+    // When
+    caller.abort(reason);
+    await clock.advance(0);
+
+    // Then
+    expect(read.as).toBe(reason);
+  });
+
+  it("is not what a visitor's form refused for maintenance starts", async () => {
+    // Given
+    vi.stubGlobal("fetch", async () =>
+      refusedWith(httpStatus.forbidden, "/api/v0/problems/under-maintenance"),
+    );
+
+    // When
+    const err = await failure();
+
+    // Then
+    expect(err.status).toBe(httpStatus.forbidden);
+    expect(currentReadiness()).toBe("ready");
   });
 });
 

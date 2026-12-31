@@ -158,7 +158,7 @@ one file alone.
 alone, in an empty folder, as a stack of its own, runs the smoke test
 `scripts/smoke-test.sh` on it, and walks the first
 administrator's setup, two-factor setup, and every page that needs no
-mail or maintenance in Chromium, failing on anything the browser blocks.
+mail or restore in Chromium, failing on anything the browser blocks.
 `make check-upgrade` upgrades such stacks to an image with one more
 migration: in one command, with the database updated first, and with
 several copies replaced one at a time. It fails when a request during an

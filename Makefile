@@ -444,7 +444,7 @@ check-scripts: ## The shell scripts' own tests: the version, pnpm policy, API, f
 # macOS, run in Docker on Linux. It runs check-scripts first, so GitHub's
 # check-app job, which has Docker, Go, and web's packages, covers them
 # too.
-check-app: check-scripts ## The built image in Chromium: setup, then every page that needs no mail or maintenance
+check-app: check-scripts ## The built image in Chromium: setup, then every page that needs no mail or restore
 	scripts/check-app.sh
 
 # Not in check: it builds two images and starts three stacks, minutes in

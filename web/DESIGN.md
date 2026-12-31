@@ -234,9 +234,11 @@ When a signed-out page's form gives way to a result, e.g. "Check your email", "T
 - **A failed action** rolls back and shows an error toast that stays until dismissed, with the fix: a reconnect sends the member to Connected accounts.
 - **Toasts:** form results stay inline.
   Nothing important lives only in a toast.
-- **Banners** for conditions that last (`Banner`) sit at the top of the content of every signed-in page, stacked as `Frame` orders them: an ended session while the page keeps work to copy, offline, amplop starting or updating, syncing stopped on this amplop, for an administrator maintenance and system email changed, then each setup step the member owes.
+- **Banners** for conditions that last (`Banner`) sit at the top of the content of every signed-in page, stacked as `Frame` orders them: an ended session while the page keeps work to copy, offline, amplop starting or updating, syncing stopped on this amplop, maintenance, for an administrator system email changed, then each setup step the member owes.
   The member's own conditions come first: offline, nobody can know of an update.
+  Maintenance tells an administrator who can use amplop and leads to the page that ends it, and tells a member, whom it keeps out, that the tab goes on afterwards; that one has no link.
   Each banner follows one fact from the server and none waits for another: what a step can't do yet, e.g. a verification link while nothing is saved, the server refuses and says why.
+  The one exception is a member's maintenance banner, which gives way while amplop updates.
   A setup banner stays on every page until its step is done, the one for maintenance until it ends, and the one for a change of system email until the time the server gives.
   On the page its link leads to, each keeps its sentence and drops the link.
   The banner for a change of system email has no way to dismiss it, because whoever is in the account could use it.
@@ -257,6 +259,7 @@ When a signed-out page's form gives way to a result, e.g. "Check your email", "T
 
 - **Loading:** a slow load keeps the page before it, then shows the router's pending view (`pendingAfterMs`, `pendingAtLeastMs`); the first load, with no page before it, shows that sooner (`firstLoadHiddenMs`), as does sign-in after a Sign out or an ended session, whose page has gone (`openSignIn`).
   While amplop starts or updates, a view that waits with no layout around it, and so no banner above, is the updating card (`UpdatingPage`) in place of "Loading...".
+  A member whom maintenance keeps out as the app loads meets a card like it, with Sign out (`MaintenanceCard`); one who is at work keeps their page, under the banner.
   Inside a page, the first load of something whose shape is known, e.g. a list or a section, shows a `Skeleton` that holds its room, and of anything else a spinner with words (`LoadingLine`): a shape that turns out wrong would move the page all the same.
   Both show only after a moment (`pending-delay`), so a quick load shows nothing.
   A `LoadingLine` that also tells something new shows at once (`isNews`).
@@ -269,7 +272,7 @@ When a signed-out page's form gives way to a result, e.g. "Check your email", "T
   A failed refresh keeps what the page shows and says why, above the sections of a settings page (`RefreshError`), or e.g. in a line above a mail list ("Couldn't refresh. amplop isn't answering; showing mail from 10:42.").
   What nobody can know after it gives way: on Security, "No other browsers are signed in." to the button that signs them out (`SessionList`).
   A failed older page keeps the rows shown and stops loading, with "Couldn't load older conversations." and Try again under the list.
-- **A whole-page state** with neither the app's frame nor the signed-out layout around it, e.g. a first load that failed, is a card under the logo, as on the signed-out pages (`StatePage`, `UpdatingPage`).
+- **A whole-page state** with neither the app's frame nor the signed-out layout around it, e.g. a first load that failed, is a card under the logo, as on the signed-out pages (`StatePage`, `UpdatingPage`, `MaintenanceCard`).
   Its logo is no link.
 
 ### Status badges
@@ -281,11 +284,11 @@ A status shows with `StatusBadge`, or `StatusWord` in a line with no room for a 
 | Neutral     | Waiting, Tried again, Dismissed, Not verified, Admin, You, Deactivated, This browser, Signed out, Open, Closed, Off |
 | Info        | Sending, Syncing (spinner)                                                                                          |
 | Success     | Sent, Verified, On, Two-factor on, Tested                                                                           |
-| Warning     | Not confirmed, Needs reconnecting, Reconnect, Not set up, Paused                                                    |
+| Warning     | Not confirmed, Needs reconnecting, Reconnect, Not set up, Paused, On (maintenance)                                  |
 | Destructive | Not sent, Sync failed                                                                                               |
 
 Deactivated, Open, and Closed are an admin's choice, not a fault, so neutral; Paused (registration opened, but system email untested) asks for a look.
-On and Off are two-factor authentication's, and stand where its name does; elsewhere the words name it, e.g. "Two-factor on" in the list of members.
+On and Off stand beside the name of what they switch: two-factor authentication, where On is the good state, and Maintenance, where On keeps members out and so asks for a look, as Paused does; elsewhere the words name it, e.g. "Two-factor on" in the list of members.
 Up to date shows only on the page whose job is that status (Connected accounts); elsewhere the usual state shows nothing.
 
 ## Wording

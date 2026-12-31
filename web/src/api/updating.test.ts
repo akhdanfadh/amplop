@@ -5,7 +5,10 @@ import { settled } from "@/test/settled";
 import { ApiError } from "./transport";
 import {
   currentReadiness,
+  askMaintenanceMs,
+  heardKeptOut,
   heardUpdating,
+  leaveMaintenance,
   onReady,
   orShown,
   saysUpdating,
@@ -478,6 +481,19 @@ describe("orShown", () => {
     expect(waited).toEqual({ as: "done" });
   });
 
+  it("lets go of work still running once maintenance holds the reads", async () => {
+    // Given
+    fakeClock();
+    const waited = settled(orShown(new Promise(() => {})));
+
+    // When
+    heardKeptOut(async () => true);
+    await Promise.resolve();
+
+    // Then
+    await expect.poll(() => waited).toEqual({ as: "done" });
+  });
+
   it("listens no more once its work has ended", async () => {
     // Given
     const stopHearing = vi.spyOn(AbortSignal.prototype, "removeEventListener");
@@ -506,5 +522,68 @@ describe("orShown", () => {
     // Then nothing else hears of it: Vitest fails the run on a rejection
     // nothing catches.
     expect(waited).toEqual({ as: "done" });
+  });
+});
+
+describe("the question whether maintenance has ended", () => {
+  it("is asked once, also when the tab shows while it is open", async () => {
+    // Given
+    const clock = fakeClock();
+    onTestFinished(() => focusManager.setFocused(undefined));
+    focusManager.setFocused(false);
+    const ask = vi.fn<() => Promise<boolean>>(() => new Promise(() => {}));
+    heardKeptOut(ask);
+    await clock.advance(askMaintenanceMs);
+
+    // When
+    focusManager.setFocused(true);
+    await clock.advance(askMaintenanceMs);
+
+    // Then
+    expect(ask).toHaveBeenCalledTimes(1);
+  });
+
+  it("is not asked once an update has taken over", async () => {
+    // Given
+    const clock = fakeClock();
+    const ask = vi.fn<() => Promise<boolean>>(async () => true);
+    heardKeptOut(ask);
+    heardUpdating(refusal(), asks());
+
+    // When
+    await clock.advance(askMaintenanceMs);
+
+    // Then
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { what: "a refusal for maintenance", run: () => heardKeptOut(async () => true) },
+    { what: "the member's leaving", run: () => leaveMaintenance() },
+  ])("does not end an update: $what", ({ run }) => {
+    // Given
+    heardUpdating(refusal(), asks());
+
+    // When
+    run();
+
+    // Then
+    expect(currentReadiness()).toBe("waiting");
+  });
+
+  it("ends no update that took over while it was open", async () => {
+    // Given
+    const clock = fakeClock();
+    let answerNo: (() => void) | undefined;
+    heardKeptOut(() => new Promise((resolve) => (answerNo = () => resolve(false))));
+    await clock.advance(askMaintenanceMs);
+    heardUpdating(refusal(), asks());
+
+    // When
+    answerNo?.();
+    await clock.advance(0);
+
+    // Then
+    expect(currentReadiness()).toBe("waiting");
   });
 });

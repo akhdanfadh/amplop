@@ -186,6 +186,7 @@ describe("the administrator guard", () => {
   const pages = [
     ["/settings/members", "Members"],
     ["/settings/registration", "Registration"],
+    ["/settings/maintenance", "Maintenance"],
     ["/settings/system-email", "System email"],
   ];
 

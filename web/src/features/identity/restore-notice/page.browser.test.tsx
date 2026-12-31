@@ -11,16 +11,7 @@ import { useUnsentWork } from "@/components/leave-warning";
 import { wrongPassword, wrongPasswordText } from "@/features/identity/test/helpers";
 import { appRouter } from "@/test/app-router";
 import { holdClosing } from "@/test/hold-closing";
-import {
-  adminSession,
-  data,
-  fakeServer,
-  held,
-  lose,
-  memberSession,
-  problem,
-  type Server,
-} from "@/test/server";
+import { adminSession, data, fakeServer, held, lose, problem, type Server } from "@/test/server";
 import { twoFrames } from "@/test/wait";
 
 const noContent = 204;
@@ -29,7 +20,12 @@ const fault = 500;
 
 const address = "/settings/restore-notice";
 const maintenancePath = "/api/v0/maintenance";
-const restored: CurrentSession = { ...adminSession, underMaintenance: true };
+const restored: CurrentSession = {
+  ...adminSession,
+  underMaintenance: true,
+  maintenanceReason: "restore",
+};
+const byHand: CurrentSession = { ...restored, maintenanceReason: "by-hand" };
 const password = "a long password";
 
 /**
@@ -122,7 +118,7 @@ describe("Restored from a backup", () => {
 
   it.each([
     { who: "an administrator without maintenance", session: adminSession },
-    { who: "a member during maintenance", session: { ...memberSession, underMaintenance: true } },
+    { who: "an administrator during one started by hand", session: byHand },
   ])("opens the settings instead for $who", async ({ session }) => {
     // Given
     const server = fakeServer(session);
@@ -150,7 +146,7 @@ describe("Restored from a backup", () => {
     await expect
       .element(field())
       .toHaveAccessibleDescription(
-        "Everyone who is active in Members can sign in again. That includes anyone deactivated after the backup was made, unless you deactivated them again. Visitors can create member accounts if registration is open. You can't turn maintenance back on afterwards. Enter the password you sign in with, since this lets members back in.",
+        "Everyone who is active in Members can sign in again. That includes anyone deactivated after the backup was made, unless you deactivated them again. Visitors can create member accounts if registration is open. Enter the password you sign in with, since this lets members back in.",
       );
     // Hidden, so nothing visible says whose password a password manager offers.
     const username = dialog().element().querySelector("input[autocomplete=username]");
@@ -353,6 +349,24 @@ describe("Restored from a backup", () => {
     // Then
     await expect.element(opener()).toBeVisible();
     expect(dialog().query()).toBeNull();
+  });
+
+  it("has no end for a maintenance started by hand under it", async () => {
+    // Given
+    const server = restoredServer();
+    const { reread } = await open(server);
+    await userEvent.click(opener());
+    await expect.element(dialog()).toBeVisible();
+
+    // When
+    server.session = byHand;
+    await reread();
+
+    // Then
+    await expect.element(dialog()).not.toBeInTheDocument();
+    await expect.element(heading("Restored from a backup")).toBeVisible();
+    expect(opener().query()).toBeNull();
+    expect(heading("Maintenance has ended").query()).toBeNull();
   });
 
   // The banner that says to copy the work must not lie under the dialog.

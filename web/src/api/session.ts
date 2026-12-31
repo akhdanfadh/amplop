@@ -1,4 +1,4 @@
-import { hashKey, type QueryClient } from "@tanstack/react-query";
+import { hashKey, type QueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { cachedRead } from "./cached-read";
 import {
   getGetCurrentSessionQueryKey,
@@ -132,9 +132,18 @@ export function useSignedInSession(): CurrentSession | undefined {
  * by then.
  */
 export function useLiveSession(): CurrentSession | undefined {
-  return useGetCurrentSession({
-    query: { refetchOnMount: false, refetchOnReconnect: false },
-  }).data?.data;
+  return useLiveSessionRead().data?.data;
+}
+
+/**
+ * useLiveSessionRead returns useLiveSession's read itself, for what must also
+ * know whether it is under way.
+ */
+export function useLiveSessionRead(): Pick<
+  UseQueryResult<ResponseCurrentSession, ApiError>,
+  "data" | "isFetching"
+> {
+  return useGetCurrentSession({ query: { refetchOnMount: false, refetchOnReconnect: false } });
 }
 
 /**

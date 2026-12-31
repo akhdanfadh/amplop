@@ -32,6 +32,7 @@ import { Route as AuthRegisterCompleteRouteImport } from './routes/_auth/registe
 import { Route as AppMailMailIndexRouteImport } from './routes/_app/_mail/mail/index'
 import { Route as AppMailMailPlaceRouteImport } from './routes/_app/_mail/mail/$place'
 import { Route as AppMailMailOutboxRouteImport } from './routes/_app/_mail/mail/outbox'
+import { Route as AppSettingsAdminMaintenanceRouteImport } from './routes/_app/settings/_admin/maintenance'
 import { Route as AppSettingsAdminMembersRouteImport } from './routes/_app/settings/_admin/members'
 import { Route as AppSettingsAdminRegistrationRouteImport } from './routes/_app/settings/_admin/registration'
 import { Route as AppSettingsAdminSystemEmailRouteImport } from './routes/_app/settings/_admin/system-email'
@@ -155,6 +156,12 @@ const AppMailMailOutboxRoute = AppMailMailOutboxRouteImport.update({
   path: '/mail/outbox',
   getParentRoute: () => AppMailRoute,
 } as any)
+const AppSettingsAdminMaintenanceRoute =
+  AppSettingsAdminMaintenanceRouteImport.update({
+    id: '/maintenance',
+    path: '/maintenance',
+    getParentRoute: () => AppSettingsAdminRoute,
+  } as any)
 const AppSettingsAdminMembersRoute = AppSettingsAdminMembersRouteImport.update({
   id: '/members',
   path: '/members',
@@ -225,6 +232,7 @@ export interface FileRoutesByFullPath {
   '/register/': typeof AuthRegisterIndexRoute
   '/mail/$place': typeof AppMailMailPlaceRouteWithChildren
   '/mail/outbox': typeof AppMailMailOutboxRouteWithChildren
+  '/settings/maintenance': typeof AppSettingsAdminMaintenanceRoute
   '/settings/members': typeof AppSettingsAdminMembersRoute
   '/settings/registration': typeof AppSettingsAdminRegistrationRoute
   '/settings/system-email': typeof AppSettingsAdminSystemEmailRoute
@@ -252,6 +260,7 @@ export interface FileRoutesByTo {
   '/settings/restore-notice': typeof AppSettingsRestoreNoticeRoute
   '/register/complete': typeof AuthRegisterCompleteRoute
   '/register': typeof AuthRegisterIndexRoute
+  '/settings/maintenance': typeof AppSettingsAdminMaintenanceRoute
   '/settings/members': typeof AppSettingsAdminMembersRoute
   '/settings/registration': typeof AppSettingsAdminRegistrationRoute
   '/settings/system-email': typeof AppSettingsAdminSystemEmailRoute
@@ -287,6 +296,7 @@ export interface FileRoutesById {
   '/_auth/register/': typeof AuthRegisterIndexRoute
   '/_app/_mail/mail/$place': typeof AppMailMailPlaceRouteWithChildren
   '/_app/_mail/mail/outbox': typeof AppMailMailOutboxRouteWithChildren
+  '/_app/settings/_admin/maintenance': typeof AppSettingsAdminMaintenanceRoute
   '/_app/settings/_admin/members': typeof AppSettingsAdminMembersRoute
   '/_app/settings/_admin/registration': typeof AppSettingsAdminRegistrationRoute
   '/_app/settings/_admin/system-email': typeof AppSettingsAdminSystemEmailRoute
@@ -319,6 +329,7 @@ export interface FileRouteTypes {
     | '/register/'
     | '/mail/$place'
     | '/mail/outbox'
+    | '/settings/maintenance'
     | '/settings/members'
     | '/settings/registration'
     | '/settings/system-email'
@@ -346,6 +357,7 @@ export interface FileRouteTypes {
     | '/settings/restore-notice'
     | '/register/complete'
     | '/register'
+    | '/settings/maintenance'
     | '/settings/members'
     | '/settings/registration'
     | '/settings/system-email'
@@ -380,6 +392,7 @@ export interface FileRouteTypes {
     | '/_auth/register/'
     | '/_app/_mail/mail/$place'
     | '/_app/_mail/mail/outbox'
+    | '/_app/settings/_admin/maintenance'
     | '/_app/settings/_admin/members'
     | '/_app/settings/_admin/registration'
     | '/_app/settings/_admin/system-email'
@@ -562,6 +575,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppMailMailOutboxRouteImport
       parentRoute: typeof AppMailRoute
     }
+    '/_app/settings/_admin/maintenance': {
+      id: '/_app/settings/_admin/maintenance'
+      path: '/maintenance'
+      fullPath: '/settings/maintenance'
+      preLoaderRoute: typeof AppSettingsAdminMaintenanceRouteImport
+      parentRoute: typeof AppSettingsAdminRoute
+    }
     '/_app/settings/_admin/members': {
       id: '/_app/settings/_admin/members'
       path: '/members'
@@ -672,12 +692,14 @@ const AppMailRouteWithChildren =
   AppMailRoute._addFileChildren(AppMailRouteChildren)
 
 interface AppSettingsAdminRouteChildren {
+  AppSettingsAdminMaintenanceRoute: typeof AppSettingsAdminMaintenanceRoute
   AppSettingsAdminMembersRoute: typeof AppSettingsAdminMembersRoute
   AppSettingsAdminRegistrationRoute: typeof AppSettingsAdminRegistrationRoute
   AppSettingsAdminSystemEmailRoute: typeof AppSettingsAdminSystemEmailRoute
 }
 
 const AppSettingsAdminRouteChildren: AppSettingsAdminRouteChildren = {
+  AppSettingsAdminMaintenanceRoute: AppSettingsAdminMaintenanceRoute,
   AppSettingsAdminMembersRoute: AppSettingsAdminMembersRoute,
   AppSettingsAdminRegistrationRoute: AppSettingsAdminRegistrationRoute,
   AppSettingsAdminSystemEmailRoute: AppSettingsAdminSystemEmailRoute,

@@ -5,10 +5,11 @@ import { createRouter, type RouterHistory } from "@tanstack/react-router";
 import { getGetCurrentSessionQueryKey } from "@/api/generated/amplop";
 import { retryOptions } from "@/api/retry";
 import { NotFound, RouteError, RoutePending } from "@/components/route-states";
-import { sessionFreshMs } from "@/api/session";
+import { rereadSession, sessionFreshMs } from "@/api/session";
 import { watchOtherTabs } from "@/api/other-tabs";
 import { watchSessionEnd } from "@/api/session-end";
-import { watchReadiness } from "@/api/updating";
+import { onAccountDataClear } from "@/api/account-data";
+import { leaveMaintenance, watchReadiness } from "@/api/updating";
 import { ComposeStore } from "@/features/mail/outgoing-messages/compose-store";
 import { captureLinkSecret } from "@/lib/link-secret";
 import { routeTree } from "./routeTree.gen";
@@ -21,6 +22,11 @@ import { routeTree } from "./routeTree.gen";
 
 const pendingAfterMs = 1000;
 const pendingAtLeastMs = 500;
+
+// Maintenance kept out the member who left, not whoever signs in here next.
+// Here, not in api/updating.ts, which api/account-data.ts imports through
+// api/write-options.ts.
+void onAccountDataClear(leaveMaintenance);
 
 /**
  * TanStack Start calls getRouter to create the app's router.
@@ -82,8 +88,9 @@ export function buildRouter(history?: RouterHistory) {
   // One rule for every 401 amplop itself gives a signed-in page, for the
   // app's life.
   watchSessionEnd(queryClient, router);
-  // And one for what failed while amplop updated.
-  watchReadiness(queryClient, router);
+  // And one for what failed while amplop updated. Once maintenance has ended, it
+  // reads the session again, which says so to the page.
+  watchReadiness(queryClient, router, () => void rereadSession(queryClient));
   // And one for what the browser's other tabs do to the session.
   watchOtherTabs(queryClient, router);
 

@@ -9,23 +9,24 @@ import { turnOnName } from "@/features/identity/totp/text";
 /**
  * The two-factor offer, where a sign-in that the password alone completed
  * leads, and so does setup: a card on the way to the page the sign-in was for.
- * It shows while amplop offers it to the account (the status's offered), and
- * otherwise goes on to that page.
+ * It shows while amplop offers it to the account (the status's offered) and
+ * maintenance does not keep the account out, and otherwise goes on to that page.
  */
 export const Route = createFileRoute("/_auth/two-factor-setup")({
   validateSearch: offerSearch,
   beforeLoad: async ({ context: { queryClient }, search }) => {
-    const [session, offered] = await Promise.all([
-      readSession(queryClient),
-      // An offer holds nobody: where the status can't be read, the page the
-      // member came for opens, and the offer comes again at the next sign-in.
-      readStatusOnce(queryClient).then(
-        ({ data }) => data.offered,
-        () => false,
-      ),
-    ]);
+    // An offer holds nobody: where the status can't be read, the page the
+    // member came for opens, and the offer comes again at the next sign-in.
+    const offered = readStatusOnce(queryClient).then(
+      ({ data }) => data.offered,
+      () => false,
+    );
+    const session = await readSession(queryClient);
     if (!session) throw redirect({ to: "/sign-in", search, replace: true });
-    if (!offered) throw redirect({ href: search.redirect ?? "/", replace: true });
+    // Nor does an offer hold a member whom maintenance keeps out, whose status
+    // read waits for its end: the app says why.
+    if (session.keptOut || !(await offered))
+      throw redirect({ href: search.redirect ?? "/", replace: true });
     return { session };
   },
   component: TwoFactorSetup,

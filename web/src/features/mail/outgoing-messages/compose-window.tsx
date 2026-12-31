@@ -28,6 +28,7 @@ import { Tooltip, TooltipTrigger } from "@/components/ui/tooltip";
 import { isSessionEnded } from "@/api/session";
 import { SessionEndedBanner } from "@/components/session-ended-banner";
 import { UpdatingBanner } from "@/components/updating-banner";
+import { MaintenanceBanner } from "@/components/maintenance-banner";
 import { useAndroidBack } from "@/hooks/use-android-back";
 import { useLayout } from "@/hooks/use-layout";
 import { cn } from "@/lib/cn";
@@ -425,6 +426,7 @@ function MessageContent({
     <>
       <SessionEndedBanner place="window" covering={state.covering} />
       <UpdatingBanner place="window" covering={state.covering} />
+      <MaintenanceBanner place="window" covering={state.covering} />
     </>
   );
   // The editor's height while docked, which the status, shorter, doesn't take.
