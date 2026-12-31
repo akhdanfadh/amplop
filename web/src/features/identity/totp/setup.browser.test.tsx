@@ -348,6 +348,29 @@ describe("two-factor setup", () => {
     await expect.element(page.getByRole("heading", { level: 1, name: "Security" })).toBeVisible();
   });
 
+  it("tells a password manager whose password it asks for, and says that it checks it", async () => {
+    // Given
+    const api = off();
+    const answer = held();
+    release = answer.resolve;
+    api.server.once("POST", "/api/v0/totp", async (_, earlier) => {
+      await answer.promise;
+      return earlier();
+    });
+    await open(api);
+    await userEvent.fill(passwordField(), password);
+
+    // When
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(page.getByRole("button", { name: "Checking..." })).toBeVisible();
+    const form = page.getByRole("form", { name: "Start setup" });
+    await expect.element(form).toBeVisible();
+    // No role, label, or text finds the hidden field.
+    expect(form.element().querySelector("[autocomplete=username]")).toHaveValue("ana@example.com");
+  });
+
   it("focuses the QR code's heading, with a ring, when Enter sends the password", async () => {
     // Given
     await open(off());

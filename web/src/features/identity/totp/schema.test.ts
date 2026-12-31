@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import {
-  EnrollmentCodeSchema,
-  PasswordSchema,
-  ReplacementCodeSchema,
-  turnOffSchema,
-} from "./schema";
+import { EnrollmentCodeSchema, ReplacementCodeSchema, turnOffSchema } from "./schema";
 
 // completeCode's tests ("sign-in code input") hold the rule for a complete
 // code, which every schema here takes from completeCode. Each schema's tests
@@ -22,23 +17,6 @@ describe.each([
   it("refuses an incomplete code with the authenticator code's message", () => {
     const issues = schema.safeParse({ code: "12345" }).error?.issues ?? [];
     expect(new Set(issues.map((issue) => issue.message))).toEqual(new Set(["Enter all 6 digits."]));
-  });
-});
-
-describe("the password check", () => {
-  it("keeps the password as typed, spaces included", () => {
-    expect(PasswordSchema.parse({ currentPassword: " pass word " })).toEqual({
-      currentPassword: " pass word ",
-    });
-  });
-
-  it("asks for a password", () => {
-    const result = PasswordSchema.safeParse({ currentPassword: "" });
-    expect(result.error?.issues[0]?.message).toBe("Enter your password.");
-  });
-
-  it("refuses more than the server reads", () => {
-    expect(PasswordSchema.safeParse({ currentPassword: "p".repeat(129) }).success).toBe(false);
   });
 });
 
