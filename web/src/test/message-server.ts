@@ -106,6 +106,7 @@ const bodies: Record<string, string> = {
  * - never.png: an image whose answer never comes;
  * - late.svg: the banner, held back until release-late is asked for;
  * - error: a JSON problem refused a frame, as every API error is;
+ * - json: the same JSON problem, not refused a frame;
  * - flaky?key=...&fails=2: error the first 2 times for each key, once without
  *   fails, then fluid;
  * - stall: a body that starts and never ends;
@@ -151,10 +152,10 @@ export function messageServer(): Plugin {
           res.end();
           return;
         }
-        if (name === "error") {
+        if (name === "error" || name === "json") {
           res.statusCode = 404;
           res.setHeader("Content-Type", "application/problem+json");
-          res.setHeader("X-Frame-Options", "DENY");
+          if (name === "error") res.setHeader("X-Frame-Options", "DENY");
           res.end('{"status":404,"title":"Not Found"}');
           return;
         }

@@ -669,6 +669,39 @@ describe("OutboxPage", () => {
     expect(router.state.location.pathname).toBe("/mail/outbox");
   });
 
+  it("sends a message that may have gone out only once the member says so", async () => {
+    // Given
+    const unconfirmed: OutgoingMessage = {
+      ...refused,
+      id: "019a0000-0000-7000-8000-0000000000a5",
+      subject: "Invoice",
+      status: "unknown",
+      failure: null,
+    };
+    const copy: OutgoingMessage = {
+      ...sent,
+      id: "019a0000-0000-7000-8000-0000000000a6",
+      subject: "Invoice",
+    };
+    serve({ messages: [unconfirmed], again: { id: unconfirmed.id, copy } });
+    let server: Server | undefined;
+    const router = await show(`/mail/outbox/${unconfirmed.id}`, fullSize.width, (served) => {
+      server = served;
+    });
+    const status = page.getByRole("region", { name: "Status" });
+    await userEvent.click(status.getByRole("button", { name: "Send again" }));
+    const question = page.getByRole("alertdialog", { name: "Send this message again?" });
+    await expect.element(question).toBeVisible();
+    expect(server?.requests.filter(({ method }) => method === "POST")).toHaveLength(0);
+
+    // When
+    await userEvent.click(question.getByRole("button", { name: "Send again" }));
+
+    // Then
+    await expect.element(page.getByText("Sent to ana@example.com")).toBeVisible();
+    expect(router.state.location.pathname).toBe(`/mail/outbox/${copy.id}`);
+  });
+
   it("goes back to the list from the last of two messages opened at once", async () => {
     // Given
     serve();

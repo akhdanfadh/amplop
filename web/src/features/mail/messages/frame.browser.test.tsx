@@ -331,6 +331,14 @@ describe("watch", () => {
     await expect.poll(() => view.states).toEqual(["failed"]);
   });
 
+  it("fails on a JSON answer, which the frame shows as text", async () => {
+    // When
+    const view = show("json");
+
+    // Then
+    await expect.poll(() => view.states).toEqual(["failed"]);
+  });
+
   it("fails on a body that never finishes", async () => {
     // Only the date, not fakeClock: moving that 16 s would run the frame's
     // 100 ms poll 160 times; the poll keeps its real timer.

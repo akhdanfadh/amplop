@@ -543,7 +543,7 @@ export const lint = {
     // makes it a second doc comment, which hides the first on hover: merge
     // the two by hand.
     //
-    // NOTE: Oxlint (1.93.0) can end a --fix run that adds comment lines
+    // NOTE: Oxlint (1.99.0) can end a --fix run that adds comment lines
     // with an exit 1 and findings at stale positions, so run `pnpm lint`
     // again before trusting them.
     "jsdoc-js/convert-to-jsdoc-comments": [

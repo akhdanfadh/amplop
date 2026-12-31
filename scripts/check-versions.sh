@@ -184,7 +184,7 @@ if [ -n "$differs" ]; then
 		"Upgrade Vite+ as one, in web/:" \
 		"  pnpm update vite-plus@$vite_plus" \
 		"  pnpm exec vp migrate --no-interactive" \
-		"then, in pnpm-workspace.yaml, keep only the catalog lines vp migrate changed: delete the peerDependencyRules and minimumReleaseAgeExclude blocks it adds, since pnpm's 7-day wait covers the toolchain too, and run pnpm install, which checks every locked version against that wait again."
+		"then, in pnpm-workspace.yaml, keep only the catalog lines vp migrate changed: delete the minimumReleaseAgeExclude entries it adds, since pnpm's 7-day wait covers the toolchain too, and run pnpm install, which checks every locked version against that wait again."
 elif [ "$browser_playwright" != "$vitest_wanted" ]; then
 	fail "web/pnpm-workspace.yaml's catalog has @vitest/browser-playwright $browser_playwright, but vitest $vitest_wanted." \
 		"Set @vitest/browser-playwright in the catalog to $vitest_wanted."
