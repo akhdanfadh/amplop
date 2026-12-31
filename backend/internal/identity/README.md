@@ -12,7 +12,7 @@ Every other area learns the signed-in member from its access check.
 - [`session`](session/README.md): signing in, with a password and then a code, and the sessions a member holds.
 - [`totp`](totp/README.md): two-factor authentication with an authenticator app and backup codes.
 - `registration`: whether new members may register, and the link that lets one in.
-- `maintenance`: whether amplop is under maintenance, so that only administrators can use it, and its end.
+- `maintenance`: whether amplop is under maintenance, so that only administrators can use it, and its start and end.
 - `emailverification`: the link that proves a member reads their email address.
 - [`passwordreset`](passwordreset/README.md): the link that lets a member choose a new password, and the notice afterwards.
 - [`systememail`](systememail/README.md): the mail server settings an administrator saves, every message amplop sends through them, and the notice that tells every administrator of a change.
@@ -50,7 +50,7 @@ So `amplop export-openapi` builds the area with no database behind it, and a rol
 `identityapi.Register` and `identityjobs.Register` take each service they use as an argument of its own type.
 A service that `New` forgets or swaps then fails the build, where a struct of services would compile with a field left empty and a job silently left out.
 `identity.RecoverAdmin` builds `recovery` alone, so the command works when another setting is wrong ([`recovery`'s README](recovery/README.md)).
-`identity.EndMaintenance` builds `maintenance` alone in the same way.
+`identity.StartMaintenance` and `identity.EndMaintenance` build `maintenance` alone in the same way.
 
 ## Writes that span features
 
@@ -75,6 +75,8 @@ Each takes its locks in the order the package comment of `internal/infra/postgre
 The password is in the same request, as `currentPassword`, and the handler checks it first, with `verifyPasswordProof`; a wrong one counts as a wrong sign-in.
 `TestPasswordProof` makes every administrator's operation that writes say whether it asks.
 Whoever has only a session, e.g. at an unlocked computer, must then also know the password ([OWASP, "Require Re-authentication for Sensitive Features"](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html#require-re-authentication-for-sensitive-features)).
+Starting maintenance asks, since it takes away every member's access.
+Every end asks too, also of one started by hand: else whoever has only a session could undo the start.
 Closing registration asks nothing: nobody who has an account loses access.
 Neither does the test message of system email, though a passed test ends a pause of registration: it brings back only what an administrator opened.
 The password is enough also with two-factor authentication: the session already proved the code ([NIST SP 800-63B-4, "Reauthentication"](https://pages.nist.gov/800-63-4/sp800-63b.html#aal2reauth), which assumes shorter sessions).
@@ -88,10 +90,13 @@ The area keeps no list of methods a handler must not call.
 Where a number from a request could do harm, the method takes a type that only the code that issued the number makes, e.g. `session.ReservedAttempt`.
 What a handler may hand a method such as `systememail.Service.Send` is left to review.
 
-**Only a recorded restore starts maintenance.**
-`identity.RestoreSteps` starts it in the transaction that ends the restore, so no copy serves the restored database before members are kept out.
+**Maintenance is one state, whatever started it.**
+An administrator starts it in the app, the operator with `amplop start-maintenance`, and a recorded restore by itself: `identity.RestoreSteps` starts it in the transaction that ends the restore, so no copy serves the restored database before members are kept out.
+It keeps out the same people each time.
+Its reason, saved with it, only chooses the words and the page an administrator ends it on.
 Each feature refuses for itself: `session` a member, at sign-in and at every request, `registration` every visitor, and `passwordreset` everyone, administrators included.
-They read the state without its lock (`maintenance.Service.CheckEnded` says why).
+A member's session from before stays and may only be asked about and signed out of ([`session`'s README](session/README.md)), so the member's open pages go on once maintenance ends.
+`session`, `registration`, and `passwordreset` read the state without its lock (`maintenance.Service.CheckEnded` says why).
 
 **Every limit on attempts over a period counts the same way.**
 Sign-in, setup, two-factor codes, registration, verification links, password reset links, and test messages of system email each count their attempts with `attemptlimit.Wait`.

@@ -19,10 +19,10 @@ var ErrNotFound = errors.New("session not found")
 // database.
 type Storage interface {
 	// ReadSessionIdentity returns the session with hash, expired or not, and
-	// its account with whether its email is verified, and whether amplop is
-	// under maintenance, all read in one statement, so a session is never
-	// paired with an account state saved after the session was ended. A missing
-	// session, or a deactivated user's, returns [ErrNotFound].
+	// its account with whether its email is verified, and whether and why
+	// amplop is under maintenance, all read in one statement, so a session is
+	// never paired with an account state saved after the session was ended. A
+	// missing session, or a deactivated user's, returns [ErrNotFound].
 	ReadSessionIdentity(ctx context.Context, hash [sha256.Size]byte) (IdentityState, error)
 
 	// TouchSession saves lastUsedAt as the last use of the session with hash.

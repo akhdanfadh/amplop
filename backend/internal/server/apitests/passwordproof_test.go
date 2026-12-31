@@ -23,10 +23,8 @@ type passwordProofRow struct {
 	// asks nothing, which says why in reason.
 	asks   map[string]any
 	reason string
-	// given brings the deployment to the state in which an operation whose
-	// password is optional asks for it; bodyDecides says that asks alone
-	// makes it ask, in any state. Such a row has one of the two.
-	given       func(t *testing.T, deployment *servertest.Deployment)
+	// bodyDecides says that an operation whose password is optional asks for
+	// it by what asks holds, in any state.
 	bodyDecides bool
 	// target returns the ID sent in place of the path's {id}, of one the
 	// operation takes, so that the password alone is wrong. A path with an
@@ -39,7 +37,7 @@ type passwordProofRow struct {
 var passwordProofRows = map[string]passwordProofRow{
 	"deactivateMember":           {asks: map[string]any{}, target: templateMember},
 	"reactivateMember":           {asks: map[string]any{}, target: templateMember},
-	"saveMaintenance":            {asks: map[string]any{"underMaintenance": false}, given: startMaintenance},
+	"saveMaintenance":            {asks: map[string]any{"underMaintenance": true}},
 	"saveRegistrationSettings":   {asks: map[string]any{"open": true}, bodyDecides: true},
 	"saveSystemEmail":            {asks: noMailServer()},
 	"sendSystemEmailTestMessage": {reason: "a passed test ends a pause of registration, which an administrator opened"},
@@ -98,8 +96,8 @@ func TestPasswordProof(t *testing.T) {
 				"%s has an ID in its path: say in target which one to send", op.OperationID) {
 				continue
 			}
-			if !required && !assert.True(t, row.given != nil || row.bodyDecides,
-				"%s takes currentPassword as optional: say in given or bodyDecides when it asks", op.OperationID) {
+			if !required && !assert.True(t, row.bodyDecides,
+				"%s takes currentPassword as optional: say in bodyDecides that asks makes it ask", op.OperationID) {
 				continue
 			}
 
@@ -110,9 +108,6 @@ func TestPasswordProof(t *testing.T) {
 				deployment := servertest.NewDeployment(t, servertest.Options{})
 				api := deployment.StartCopy(t, servertest.CopyOptions{})
 				admin := deployment.Admin(t)
-				if row.given != nil {
-					row.given(t, deployment)
-				}
 				target := api.URL.String() + spec.Servers[0].URL + path
 				if row.target != nil {
 					target = strings.Replace(target, "{id}", strconv.FormatInt(row.target(t, deployment), 10), 1)

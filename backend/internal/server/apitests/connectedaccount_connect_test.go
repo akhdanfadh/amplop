@@ -363,6 +363,29 @@ func TestConnectedAccountDeactivatedDuringConnect(t *testing.T) {
 	assert.Equal(t, 1, deployment.Gmail.Requests(http.MethodPost, tokenPath))
 }
 
+// A connection that comes back from Google once maintenance keeps the member
+// out ends as expired: it saves nothing and asks Google for no token.
+func TestConnectedAccountConnectMaintenance(t *testing.T) {
+	t.Parallel()
+	// Given a member at Google's consent page as maintenance starts.
+	deployment := servertest.NewDeployment(t, servertest.Options{Gmail: &accountsSeed})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	member := deployment.Member(t)
+	_, consent := startConnect(t, api, member, connectedAccountsPath+"/google")
+	back := deployment.Gmail.Consent(t, consent, "alex@example.com")
+	startMaintenance(t, deployment)
+
+	// When
+	outcome := finishConnect(t, api, member, back)
+
+	// Then
+	assert.Equal(t, "expired", outcome)
+	assert.Zero(t, deployment.Gmail.Requests(http.MethodPost, tokenPath))
+	var accounts int
+	require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT count(*) FROM connected_accounts").Scan(&accounts))
+	assert.Zero(t, accounts)
+}
+
 // A start whose session ended while it waited for the member's row
 // answers 401, as every signed-in operation does once no session is left.
 func TestConnectedAccountConnectSessionEnded(t *testing.T) {

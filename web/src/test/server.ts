@@ -14,6 +14,7 @@ import type { contract } from "./contract";
 
 const ok = 200;
 const unauthenticated = 401;
+const forbidden = 403;
 const notFound = 404;
 const badGateway = 502;
 const unavailable = 503;
@@ -39,16 +40,39 @@ export type Method<P extends Path> = P extends `/api/v0${infer K extends keyof P
 type ReadPath = { [P in Path]: "GET" extends Method<P> ? P : never }[Path];
 
 /**
- * VisitorOperation is each operation the contract lets a visitor call,
- * those that need no session cookie, as "POST /api/v0/sessions".
+ * OperationWith is each operation whose part of the contract fits Shape, as
+ * "POST /api/v0/sessions".
  */
-type VisitorOperation = {
+type OperationWith<Shape> = {
   [K in keyof Paths]: {
-    [M in keyof Paths[K]]: Paths[K][M] extends { security: { sessionCookie: unknown }[] }
-      ? never
-      : `${Uppercase<M & string>} /api/v0${K}`;
+    [M in keyof Paths[K]]: Paths[K][M] extends Shape
+      ? `${Uppercase<M & string>} /api/v0${K}`
+      : never;
   }[keyof Paths[K]];
 }[keyof Paths];
+
+type SignedInOperation = OperationWith<{ security: { sessionCookie: unknown }[] }>;
+
+/**
+ * VisitorOperation is each operation the contract lets a visitor call, those
+ * that need no session cookie.
+ */
+type VisitorOperation = Exclude<OperationWith<unknown>, SignedInOperation>;
+
+/**
+ * KeptOutOperation is each signed-in operation whose 403 the contract gives no
+ * `session-on-hold`.
+ */
+type KeptOutOperation = Exclude<
+  SignedInOperation,
+  OperationWith<{
+    responses: {
+      "403": {
+        content: { "application/problem+json": { examples: { sessionOnHold: unknown } } };
+      };
+    };
+  }>
+>;
 
 /**
  * The operations a signed-out server still answers. The type holds the
@@ -78,12 +102,43 @@ export const memberSession: CurrentSession = {
   emailVerified: true,
   role: "member",
   underMaintenance: false,
+  maintenanceReason: null,
+  keptOut: false,
 };
 
 /**
  * A signed-in administrator's session.
  */
 export const adminSession: CurrentSession = { ...memberSession, role: "admin" };
+
+/**
+ * The session of a member whom a maintenance started by hand keeps out.
+ */
+export const keptOutSession: CurrentSession = {
+  ...memberSession,
+  underMaintenance: true,
+  maintenanceReason: "by-hand",
+  keptOut: true,
+};
+
+/**
+ * What a server still answers a session that maintenance keeps out: the two
+ * that such a session may call, and Google's redirect, which answers every
+ * browser by itself. The type holds the list to the contract, as
+ * visitorOperations'.
+ */
+const keptOutOperations: Record<KeptOutOperation, true> = {
+  "DELETE /api/v0/sessions/current": true,
+  "GET /api/v0/connected-accounts/google/callback": true,
+  "GET /api/v0/sessions/current": true,
+};
+
+/**
+ * What amplop answers such a session's every other request
+ * (keptOutProblem, backend/internal/identity/identityapi/session_access.go).
+ */
+export const onHoldDetail =
+  "Only administrators can use amplop during maintenance. Try again afterwards.";
 
 /**
  * System email settings that are saved and passed a test, so an
@@ -157,7 +212,9 @@ export type Handler = (
  * of two alike the later one, so a test can replace a route. A once
  * route that passes the request on to earlier still counts as used. session is
  * the member's session, which the session read answers; set it to
- * undefined to end it, and every operation that needs one answers a 401.
+ * undefined to end it, and every operation that needs one answers a 401. One
+ * that maintenance keeps out, e.g. keptOutSession, gets the 403 of a session on
+ * hold instead, but for keptOutOperations.
  * requests holds every request in order, and unknown those no route
  * knew, which got a 404 and fail the test (expectAllAnswered). fetch is
  * what install puts in fetch's place.
@@ -184,10 +241,10 @@ let installed: Server[] = [];
  * with nothing to report: setup is done, the session read answers
  * session, or a 401 without one, the member has no connected account and
  * syncing runs, system email is saved and tested, registration is closed,
- * amplop is not under maintenance, and it is ready. Those are the reads the
- * app's frame, sign-in, the page that asks for a reset link, and a failed
- * message body make on their own, so a test adds only its page's routes; its
- * own route for any of them replaces the quiet answer.
+ * amplop is under maintenance only when session says so, and it is ready.
+ * Those are the reads the app's frame, sign-in, the page that asks for a reset
+ * link, and a failed message body make on their own, so a test adds only its
+ * page's routes; its own route for any of them replaces the quiet answer.
  */
 export function fakeServer(session?: CurrentSession): Server {
   const routes: Route[] = [];
@@ -201,6 +258,10 @@ export function fakeServer(session?: CurrentSession): Server {
     requests: [],
     unknown: [],
     fetch: async (input, init) => {
+      // As a browser's: a cancelled request is never sent. A read that held for
+      // the end of maintenance would else be refused again after its test, and
+      // start the state in the next one.
+      init?.signal?.throwIfAborted();
       const request = input instanceof Request ? input : undefined;
       const { method, url } = targetOf(input, init);
       const text = typeof init?.body === "string" ? init.body : await request?.clone().text();
@@ -214,10 +275,16 @@ export function fakeServer(session?: CurrentSession): Server {
       };
       server.requests.push(asked);
 
-      if (!server.session && !(`${asked.method} ${url.pathname}` in visitorOperations)) {
-        // A route with parameters is never a visitor's, so the path as
-        // asked is enough to tell.
-        return problem(unauthenticated, "/api/v0/problems/unauthenticated");
+      // A route with parameters is never a visitor's, so the path as asked is
+      // enough to tell.
+      const operation = `${asked.method} ${url.pathname}`;
+      if (!(operation in visitorOperations)) {
+        if (!server.session) return problem(unauthenticated, "/api/v0/problems/unauthenticated");
+        if (server.session.keptOut && !(operation in keptOutOperations))
+          return problem(forbidden, "/api/v0/problems/session-on-hold", {
+            title: "Session on hold",
+            detail: onHoldDetail,
+          });
       }
       // The routes that match, the one to answer first: fewest
       // parameters, then latest.
@@ -257,9 +324,11 @@ export function fakeServer(session?: CurrentSession): Server {
   server.on("GET", "/api/v0/system-email", () => data({ settings: testedSystemEmail }));
   // Sign-in asks whether to offer registration.
   server.on("GET", "/api/v0/registration", () => data(closed));
-  // Sign-in and the page that asks for a reset link ask whether amplop is
-  // under maintenance.
-  server.on("GET", "/api/v0/maintenance", () => data({ underMaintenance: false }));
+  // Sign-in, the page that asks for a reset link, and a kept-out member's tab
+  // ask whether amplop is under maintenance.
+  server.on("GET", "/api/v0/maintenance", () =>
+    data({ underMaintenance: server.session?.underMaintenance ?? false }),
+  );
   // A message body that failed asks whether amplop is updating.
   server.on("GET", "/api/v0/ready", () => data({ status: "ready" }));
   return server;

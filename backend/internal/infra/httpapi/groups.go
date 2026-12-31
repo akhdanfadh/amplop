@@ -8,7 +8,7 @@ import (
 
 // levels are the access levels an operation's group gives it, in the order
 // [New] makes their groups.
-var levels = []access.Level{access.Public, access.Member, access.Admin}
+var levels = []access.Level{access.Public, access.Session, access.Member, access.Admin}
 
 // levelStamp is the access level an operation's group gives it. Only this
 // package makes one, so an operation's level is one of [levels] or none.
@@ -62,7 +62,14 @@ func (a *API) Public() huma.API {
 	return a.groups[access.Public]
 }
 
-// Member returns the group of operations a signed-in account may call.
+// Session returns the group of operations any live session may call, also one
+// that maintenance keeps out.
+func (a *API) Session() huma.API {
+	return a.groups[access.Session]
+}
+
+// Member returns the group of operations the session of anyone who may use
+// amplop now may call: not one that maintenance keeps out.
 func (a *API) Member() huma.API {
 	return a.groups[access.Member]
 }

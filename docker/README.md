@@ -829,6 +829,27 @@ docker compose down -v
 Then start at [First run](#first-run), with the `.env` you have in the new folder, without its line `AMPLOP_IMAGE`.
 Leave out the `cp` line of step 1, which would empty it.
 
+## Maintenance
+
+Under maintenance only administrators can use amplop, e.g. while you work on the server.
+Members who are using it keep their page and what they typed, but can't load, change, or send anything until maintenance ends, and then go on from there.
+Nobody else can sign in, and nobody, administrators included, can create an account or ask for a password reset.
+Background work goes on: mail still syncs, and messages already on their way still go out.
+Nobody is emailed about it.
+
+Maintenance stays on through a restart and an upgrade, until someone ends it.
+An administrator starts and ends it in Settings, Maintenance; both ask for the account's password.
+Or do it from the host:
+
+```sh
+docker compose exec -T amplop amplop start-maintenance
+docker compose exec -T amplop amplop end-maintenance
+```
+
+If amplop does not take your password, or answers too slowly, start or end maintenance from the host: these commands ask for no password.
+
+A [restore](#backups) starts maintenance by itself.
+
 ## Backups
 
 A backup has three parts: the database, the message content, and the
@@ -1143,7 +1164,7 @@ code, or setup token. Members cannot be recovered this way.
 
 An administrator who only forgot their password can use password reset
 instead, once their email address is verified, but not while amplop is
-under maintenance after a [restore](#backups). Setup does not verify
+under [maintenance](#maintenance). Setup does not verify
 the first administrator's address, so one who forgets their password
 before verifying it needs this command.
 
@@ -1230,7 +1251,7 @@ If nobody did, do this in order:
    amplop keeps no copy to go back to, so you need the mail account's password, or a new one from your mail provider.
    Then send a test message: step 3 needs password reset links, which go through this mail server.
 3. Let the members who should have an account back in, one at a time, each while you speak to them, in person or by phone. An address you know does not prove that its owner uses the account.
-   While amplop is under maintenance after a [restore](#backups), end that first: until then no member can reset a password or sign in.
+   While amplop is under [maintenance](#maintenance), end that first: until then no member can reset a password or sign in.
    Reactivate the account, and have them choose a new password at once with "Forgot password?" on the sign-in page, and sign in with it. If no email comes, see [Limits](#limits).
    If the link or the new password does not work, deactivate the account and start again with this member.
    If amplop asks for a code they can't give, deactivate it and leave it so: amplop can't remove two-factor authentication from a member's account yet.
@@ -1354,20 +1375,21 @@ docker compose exec -T postgres psql -U amplop amplop -c 'SELECT email FROM user
 
 amplop records some changes to accounts and instance settings, each run of
 [`clear-limits`](#limits), each [restore](#backups) it prepared the
-database after (`database-restored`), and the end of the maintenance that
-follows one (`maintenance-ended`), in the `audit_events` table, e.g. a
-member's deactivation or a save of the system email settings. Not every
-change is recorded. An event says what happened and who was involved,
-never the values saved or any credential. For a `system-email-saved` nobody
-you trust made, see [When system email changes](#when-system-email-changes).
+database after (`database-restored`), each start of
+[maintenance](#maintenance) by hand (`maintenance-started`), and each end,
+also after a restore (`maintenance-ended`), in the `audit_events` table,
+e.g. a member's deactivation or a save of the system email settings. Not
+every change is recorded. An event says what happened and who was involved,
+never the values saved or any credential.
+For a `system-email-saved` nobody you trust made, see [When system email changes](#when-system-email-changes).
 
 | Column | Meaning |
 |---|---|
 | `id` | The event's number, increasing with each event |
 | `occurred_at` | When it happened |
 | `action` | What happened, e.g. `system-email-saved` |
-| `actor_user_id` | The member who did it; empty for the host operator, e.g. `recover-admin`, `clear-limits`, or `end-maintenance`, for amplop itself, e.g. `database-restored`, or someone without a session, e.g. a person following an emailed link |
-| `target_user_id` | The account it was done to; empty for a change to the whole instance, e.g. a setting, `clear-limits`, `database-restored`, or `maintenance-ended` |
+| `actor_user_id` | The member who did it; empty for the host operator, e.g. `recover-admin`, `clear-limits`, `start-maintenance`, or `end-maintenance`, for amplop itself, e.g. `database-restored`, or someone without a session, e.g. a person following an emailed link |
+| `target_user_id` | The account it was done to; empty for a change to the whole instance, e.g. a setting, `clear-limits`, `database-restored`, `maintenance-started`, or `maintenance-ended` |
 
 To list the newest events:
 
@@ -1455,8 +1477,8 @@ registration there. Turn on two-factor authentication before that: from
 then on, [your password opens more than your own
 mail](#an-administrator-without-two-factor-authentication). Visitors
 then find "Create an account" on the sign-in page and get their sign-up
-link by email. While amplop is under maintenance after a
-[restore](#backups), nobody can join, also when registration is open.
+link by email. While amplop is under [maintenance](#maintenance), nobody can
+join, also when registration is open.
 
 Anyone who can reach your domain can join, and each member adds storage
 and sync work to the server. If only some people should join, close

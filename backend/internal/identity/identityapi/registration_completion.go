@@ -9,6 +9,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"amplop/internal/identity/account"
+	"amplop/internal/identity/maintenance"
 	"amplop/internal/identity/registration"
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/emailaddress"
@@ -58,14 +59,20 @@ func (h registrationHandler) handleRedeemRegistrationLink(ctx context.Context, i
 }
 
 func redeemRegistrationLinkResponses(api *httpapi.API) map[string]*huma.Response {
-	responses := api.ProblemResponses(http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity)
+	responses := api.ProblemResponses(http.StatusForbidden, http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity)
+
+	forbidden := responses[strconv.Itoa(http.StatusForbidden)]
+	forbidden.Description = "amplop is under maintenance."
+	forbidden.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
+		"underMaintenance": {Value: redeemRegistrationLinkProblem(maintenance.ErrActive)},
+	}
 
 	notFound := responses[strconv.Itoa(http.StatusNotFound)]
 	notFound.Description = "The link is unknown or expired."
 	notFound.Content[httpapi.ProblemContentType].Example = redeemRegistrationLinkProblem(registration.ErrLinkInvalid)
 
 	conflict := responses[strconv.Itoa(http.StatusConflict)]
-	conflict.Description = "Registration is closed, or amplop is under maintenance, or the email already has an account."
+	conflict.Description = "Registration is closed, or the email already has an account."
 	conflict.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
 		"closed":        {Value: redeemRegistrationLinkProblem(registration.ErrClosed)},
 		"accountExists": {Value: redeemRegistrationLinkProblem(registration.ErrAccountExists)},
@@ -90,6 +97,8 @@ func redeemRegistrationLinkProblem(err error) error {
 		return httpapi.InvalidEmail("body.email")
 	case errors.Is(err, registration.ErrEmailMismatch):
 		return linkEmailMismatchProblem()
+	case errors.Is(err, maintenance.ErrActive):
+		return underMaintenanceProblem("You can't create an account during maintenance. Try again afterwards.")
 	case errors.Is(err, registration.ErrLinkInvalid):
 		return httpapi.NewProblem(http.StatusNotFound, registrationLinkInvalidType, "Link not valid", "This link has expired or is not valid. Ask for a new one.")
 	case errors.Is(err, registration.ErrClosed):

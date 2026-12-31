@@ -10,32 +10,47 @@ import (
 )
 
 const lockMaintenance = `-- name: LockMaintenance :one
-SELECT active FROM maintenance FOR UPDATE
+SELECT active, reason FROM maintenance FOR UPDATE
 `
 
-func (q *Queries) LockMaintenance(ctx context.Context) (bool, error) {
+type LockMaintenanceRow struct {
+	Active bool
+	Reason *string
+}
+
+func (q *Queries) LockMaintenance(ctx context.Context) (LockMaintenanceRow, error) {
 	row := q.db.QueryRow(ctx, lockMaintenance)
-	var active bool
-	err := row.Scan(&active)
-	return active, err
+	var i LockMaintenanceRow
+	err := row.Scan(&i.Active, &i.Reason)
+	return i, err
 }
 
 const readMaintenance = `-- name: ReadMaintenance :one
-SELECT active FROM maintenance
+SELECT active, reason FROM maintenance
 `
 
-func (q *Queries) ReadMaintenance(ctx context.Context) (bool, error) {
+type ReadMaintenanceRow struct {
+	Active bool
+	Reason *string
+}
+
+func (q *Queries) ReadMaintenance(ctx context.Context) (ReadMaintenanceRow, error) {
 	row := q.db.QueryRow(ctx, readMaintenance)
-	var active bool
-	err := row.Scan(&active)
-	return active, err
+	var i ReadMaintenanceRow
+	err := row.Scan(&i.Active, &i.Reason)
+	return i, err
 }
 
 const saveMaintenance = `-- name: SaveMaintenance :exec
-UPDATE maintenance SET active = $1
+UPDATE maintenance SET active = $1, reason = $2
 `
 
-func (q *Queries) SaveMaintenance(ctx context.Context, active bool) error {
-	_, err := q.db.Exec(ctx, saveMaintenance, active)
+type SaveMaintenanceParams struct {
+	Active bool
+	Reason *string
+}
+
+func (q *Queries) SaveMaintenance(ctx context.Context, arg SaveMaintenanceParams) error {
+	_, err := q.db.Exec(ctx, saveMaintenance, arg.Active, arg.Reason)
 	return err
 }

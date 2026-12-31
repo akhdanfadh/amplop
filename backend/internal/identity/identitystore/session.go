@@ -212,7 +212,7 @@ func (db *DB) ReadSessionIdentity(ctx context.Context, hash [sha256.Size]byte) (
 		User:          account.User{ID: memberid.From(row.UserID), Email: row.Email, Role: account.Role(row.Role)},
 		EmailVerified: row.EmailVerified,
 
-		UnderMaintenance: row.UnderMaintenance,
+		Maintenance: maintenanceState(row.UnderMaintenance, row.MaintenanceReason),
 	}, nil
 }
 
