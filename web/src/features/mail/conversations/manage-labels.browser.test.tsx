@@ -305,7 +305,7 @@ describe("a sidebar label's Delete", () => {
     await userEvent.click(dialog.getByRole("button", { name: "Delete Clients" }));
 
     // Then
-    await expect.poll(() => document.querySelector("[data-exiting]")).not.toBeNull();
+    await expect.poll(() => dialog.element().closest("[data-exiting]")).not.toBeNull();
     expect(dialog.element().textContent).toBe(words);
     expect(height()).toBe(heightAsked);
   });
