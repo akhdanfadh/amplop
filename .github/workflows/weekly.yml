@@ -21,9 +21,9 @@ permissions:
   contents: read
 
 jobs:
-  # Outside a pull request, check-backend-race starts from nothing, so
-  # every Go test runs again. A job that calls a workflow takes no runner,
-  # timeout, or steps: checks.yml's jobs set their own.
+  # Outside a pull request, no job restores Go's files, so every Go test
+  # runs again, also under the race detector. A job that calls a workflow
+  # takes no runner, timeout, or steps: checks.yml's jobs set their own.
   checks:
     uses: $/.github/workflows/checks.yml
 
@@ -45,7 +45,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      # No Go cache: it would add a second Go cache of about 850 MB (see
+      # No Go cache: it would add a second Go cache of about 560 MB (see
       # lint's comment in checks.yml).
       - uses: actions/setup-go@v7.1.0
         with:

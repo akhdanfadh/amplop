@@ -320,7 +320,7 @@ lint-workflows: ## GitHub Actions workflows: mistakes and security holes, with j
 
 ##@ Checks
 
-.PHONY: check check-backend check-backend-race go-save-name check-web check-scripts check-app check-upgrade check-upgrade-file check-oldest-file check-image check-measure fresh-backend fresh-web
+.PHONY: check check-backend go-save-name check-web check-scripts check-app check-upgrade check-upgrade-file check-oldest-file check-image check-measure fresh-backend fresh-web
 
 # The Go tests need Docker running. On Linux the web's browser tests and
 # check-app's browser do too.
@@ -353,50 +353,29 @@ PULL_TEST_BROWSER = $(if $(filter Linux:,$(shell uname -s):$(TEST_BROWSER)),dock
 
 # Fresh generated code, then lint, then the tests: stale code makes lint,
 # vet, and the type check fail with confusing errors, and a broken rule
-# fails in seconds. lint, check-backend-race, check-web, check-app,
-# check-upgrade, check-upgrade-file, check-oldest-file, and check-image are
-# also the names of the jobs in .github/workflows/checks.yml, check-web's
-# with its shard; rename both together.
+# fails in seconds. lint, check-backend, test-backend-race, check-web,
+# check-app, check-upgrade, check-upgrade-file, check-oldest-file, and
+# check-image are also the names of the jobs in
+# .github/workflows/checks.yml, check-web's with its shard; rename both
+# together.
 check: fresh-backend fresh-web lint check-backend check-web check-scripts ## Everything a commit must pass
 
 fresh-backend:
 	@$(SQLC) diff || { echo "The generated queries are out of date. Update them with: make generate-sqlc" >&2; exit 1; }
 	$(FRESH) $(OPENAPI) -- $(MAKE) generate-api
 
-# What check-backend and check-backend-race run before the tests.
-define GO_CHECKS
-gofmt -d backend
-go -C backend vet ./...
-go -C backend mod tidy -diff
-endef
-
-check-backend: fresh-backend ## Generated code, format, vet, dependencies, and tests
-	$(GO_CHECKS)
-	go -C backend test ./...
-
-# The Go tests under the race detector, for check-backend-race and
-# test-backend-race. Not in check: the race detector made the tests 2.4 to
-# 2.6 times slower (176 s against 417 to 461 s on an Apple M1 Max, 10
-# cores, November 2026). -timeout stops one package's tests, counted from
-# that package's start; Go's default of 10 minutes would leave the slowest
-# package less than twice its time. On GitHub's runner, with nothing
-# saved, the slowest package took 349 s and the whole job ended at 11
-# minutes (December 2026), so every package had started by then. 15
-# minutes gives the slowest package 2.5 times its time, and Go's own stop,
-# which names the test and prints every goroutine, still comes before the
-# job's timeout-minutes in .github/workflows/checks.yml.
-GO_TEST_RACE := go -C backend test -race -timeout=15m ./...
-
 # FRESH_TEST_CACHE=true expires Go's cached test results first, so every
 # test runs again. .github/workflows/checks.yml sets it unless the save it
 # restored was made with the same files the tests read outside the module.
-check-backend-race: fresh-backend ## check-backend with the Go tests under the race detector
-	$(GO_CHECKS)
+check-backend: fresh-backend ## Generated code, format, vet, dependencies, and tests
+	gofmt -d backend
+	go -C backend vet ./...
+	go -C backend mod tidy -diff
 	$(if $(filter true,$(FRESH_TEST_CACHE)),go -C backend clean -testcache)
-	$(GO_TEST_RACE)
+	go -C backend test ./...
 
-# The name under which GitHub's check-backend-race job saves Go's files,
-# for its step in .github/workflows/checks.yml.
+# The name under which GitHub's check-backend job saves Go's files, for
+# its step in .github/workflows/checks.yml.
 go-save-name:
 	@scripts/go-save-name.sh
 
@@ -417,8 +396,10 @@ check-web: fresh-web ## Generated code, build, format, and tests
 # repository with tags, scripts/check-fresh.sh with a fake generator,
 # scripts/check-shell.sh and scripts/check-stack.sh with a fake docker,
 # scripts/fuzz-corpus.sh with a fake gh and go, scripts/go-save-name.sh
-# in a throwaway repository, PULL_TEST_BROWSER's and WEB_TESTS' lines in
-# this file with a fake uname, docker, and pnpm,
+# in a throwaway repository, checks-passed' step in
+# .github/workflows/checks.yml with made-up results,
+# PULL_TEST_BROWSER's and WEB_TESTS' lines in this file with a fake uname,
+# docker, and pnpm,
 # make image, make push-image, and the services- targets with a fake
 # docker, scripts/check-image.sh with a fake docker and curl,
 # scripts/compare-release-files.sh on changed copies of docker/compose.yaml,
@@ -436,7 +417,7 @@ check-web: fresh-web ## Generated code, build, format, and tests
 # make check-scripts BATS_FILES=scripts/check-api.bats
 BATS_FILES ?= $(wildcard measure/*.bats scripts/*.bats)
 
-check-scripts: ## The shell scripts' own tests: the version, pnpm policy, API, freshness, and shell checks, the throwaway stack, the fuzz corpus, the name of GitHub's saved Go files, the browser image's pull, the web tests' shard, the image's build, its push for two processor types and that push's check, the comparison of two releases' Compose files, what the checks of a release's file refuse and run, the release run, the local services' targets, a missing settings file, the content folder, and measure's scripts
+check-scripts: ## The shell scripts' own tests: the version, pnpm policy, API, freshness, and shell checks, the throwaway stack, the fuzz corpus, the name of GitHub's saved Go files, the gate of GitHub's checks, the browser image's pull, the web tests' shard, the image's build, its push for two processor types and that push's check, the comparison of two releases' Compose files, what the checks of a release's file refuse and run, the release run, the local services' targets, a missing settings file, the content folder, and measure's scripts
 	OASDIFF='$(OASDIFF)' $(BATS) $(BATS_FILES)
 
 # Not in check: it builds the image and starts the whole stack, minutes
@@ -510,8 +491,17 @@ test: test-backend test-web ## Run all tests
 test-backend: ## Go tests
 	go -C backend test ./...
 
+# Not in check: the race detector made the tests 2.4 to 2.6 times slower
+# (176 s against 417 to 461 s on an Apple M1 Max, 10 cores, November
+# 2026). -timeout stops one package's tests, counted from that package's
+# start; Go's default of 10 minutes would leave the slowest package less
+# than twice its time. On GitHub's runner the slowest package took about 7
+# minutes and the whole job 11, so every package had started by then
+# (December 2026). 15 minutes is over twice the slowest's time, and Go's
+# own stop, which names the test and prints every goroutine, still comes
+# before the job's timeout-minutes in .github/workflows/checks.yml.
 test-backend-race: ## Go tests under the race detector
-	$(GO_TEST_RACE)
+	go -C backend test -race -timeout=15m ./...
 
 test-web: ## Web unit and browser tests (browser tests need Playwright's Chromium: installed on macOS, in Docker on Linux)
 	-$(PULL_TEST_BROWSER)

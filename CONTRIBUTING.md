@@ -122,12 +122,11 @@ root. Run `make` to list them, e.g. `make services-start`,
 `make db-migrate`, then `make dev` for the Go server, which runs the
 background work too, and the web app together. `make check` runs what a commit must
 pass. `make check-backend` and `make check-web` run the Go half and the web
-half of it, each without its linters; `make check-backend-race` runs
-`check-backend` with the Go tests under Go's race detector, which
-reports two goroutines touching the same memory, and
-`make test-backend-race` runs those tests alone; `make check` leaves both
-out because the detector makes the tests much slower
-([Checks](backend/README.md#checks)). `make check-scripts` tests the
+half of it, each without its linters. `make test-backend-race` runs the Go
+tests under Go's race detector, which reports two goroutines touching the
+same memory; `make check` leaves it out because the detector makes the
+tests much slower, and [Checks on GitHub](#checks-on-github) says which
+runs there have it. `make check-scripts` tests the
 shell scripts with [bats](https://github.com/bats-core/bats-core), which
 `npx` fetches on a machine's first run: that each rule of `make lint`'s
 version and pnpm policy checks still fails on what it guards against,
@@ -142,7 +141,8 @@ one major may not take away or newly require, which files and images
 `make check-upgrade-file` and `make check-oldest-file` run, the weekly
 run's fuzz corpus download, that the name of
 GitHub's saved Go files changes with each file the Go tests read outside
-`backend/`, when the web tests' browser image is pulled, that a
+`backend/`, that GitHub's `checks-passed` fails for each job that did not
+pass, when the web tests' browser image is pulled, that a
 shard of the web tests runs alone, which Dockerfile and name `make image`
 builds with, what `make push-image` refuses and prints, that it and
 `make check-image` clean up after themselves or say what they could not
@@ -228,8 +228,11 @@ Chromium, set up as `web/README.md`, "Checks and tests", says.
 
 Every pull request and every push to `dev` runs jobs on GitHub, side by
 side, each named after the `make` target it runs: `lint`,
-`check-backend-race`, `check-web`, `check-app`, `check-upgrade`,
-`check-upgrade-file`, `check-oldest-file`, and `check-image`.
+`check-backend`, `test-backend-race`, `check-web`, `check-app`,
+`check-upgrade`, `check-upgrade-file`, `check-oldest-file`, and
+`check-image`. `test-backend-race`, the Go tests under Go's race
+detector, runs on a push to `dev`, in the weekly run, and on a pull
+request into `main`; any other pull request skips it.
 `check-web` is several jobs, each with a part of the web's test files,
 e.g. `check-web (2/3)`. `make <job>` repeats a red job on a machine with
 Docker; `make check-web WEB_SHARD=2/3` repeats that one alone, and without
@@ -237,19 +240,24 @@ Docker; `make check-web WEB_SHARD=2/3` repeats that one alone, and without
 pull request into `main` ([Cutting a release](#cutting-a-release)), and one
 on any other pull request, which refuses one that brings `main` in. A new
 push to a pull request cancels its older run. A last job, `checks-passed`,
-passes only when every job before it passed, so the ruleset of `dev` and
-`main` requires only that one check, and a pull request without it cannot
-merge. A new job in `.github/workflows/checks.yml` is added to its
-`needs`, which `make lint` checks, never to the ruleset.
+passes only when every job before it passed, except a `test-backend-race`
+skipped as above, so the ruleset of `dev` and `main` requires only that
+one check, and a pull request without it cannot merge. A new job in
+`.github/workflows/checks.yml` is added to its `needs`, which `make lint`
+checks, never to the ruleset.
 
 A pull request need not be on the latest `dev` to merge. Pull requests
 are tested apart, so after a batch of merges, e.g. Monday's Renovate
-pull requests, the run on `dev` tests them together. GitHub emails a red
+pull requests, the run on `dev` tests them together, and is the first
+to run the Go tests under the race detector. GitHub emails a red
 run on `dev` to whoever merged. It blocks nothing by itself, but every
 new pull request then starts from a red `dev`, and running it again does
 not help. Fix it with GitHub's Revert button on the merged pull request
 the red run names, which opens a new pull request that goes through the
-checks, or with a fix.
+checks, or with a fix. A data race is the exception: it shows only when
+two goroutines happen to meet, so an earlier merge may have brought it,
+and a green rerun does not clear it. Find the code in the race report
+before you revert.
 
 A workflow names each action by its tag, and
 `.github/workflows/actions.lock`, written by `gh actions-lock`, pins it
@@ -260,11 +268,10 @@ as `owner/name@*`, before its first run.
 
 The goal is 15 minutes for the slowest job, on GitHub's standard
 runner. A slower check is a bug to fix. Each job is stopped at 30
-minutes, which catches a hang. If the Go job misses the goal, look first
-at the cost of hashing passwords in tests, where most of the race
-detector's extra time is expected to go; if that is not enough, pull
-requests run the Go tests without the race detector and the run on
-`dev` keeps it. Running a package's tests in parallel (`t.Parallel`) is
+minutes, which catches a hang. If `check-backend` or
+`test-backend-race` misses the goal, look first at the cost of hashing
+passwords in tests, where most of the race detector's extra time is
+expected to go. Running a package's tests in parallel (`t.Parallel`) is
 the last step, taken only if the goal is still missed. If `check-app`
 is the slowest job, or misses the goal, it moves from pull requests to
 the run on `dev`.
@@ -329,7 +336,7 @@ catch:
 3. A wrong answer or a broken contract: every answer of the server
    checked against the API spec, the web app tested against a fake
    server typed from it, and, from `/api/v1` on, the API check.
-4. Everything else they run: the build, lint, races, the built image in
+4. Everything else they run: the build, lint, the built image in
    Chromium, an upgrade of its containers, with an operator's own changes
    kept, and the image's build for amd64 and arm64, of which only the
    amd64 one is started.
@@ -342,8 +349,9 @@ Not checked: speed at the target size,
 [measured by hand](measure/README.md); a seeding from the real archive,
 which is 443 MB from another server, seen by whoever measures; whether a
 pull request breaks a whole measuring run, which the weekly run then
-finds; Gmail beyond what the emulator plays, tried by the owner at
-each release; meaning shared by server and web, look and feel, and
+finds; data races, on a pull request that is not into `main`, which the
+run on `dev` looks for; Gmail beyond what the emulator plays, tried by
+the owner at each release; meaning shared by server and web, look and feel, and
 assistive tools, left to review and a trial stack; whether a test would
 notice a break; a pull request that changes the checks themselves (the
 workflows, the `Makefile`, and the scripts and settings they run), whose
