@@ -74,9 +74,14 @@ func Generation(ctx context.Context, pool *pgxpool.Pool) (uuid.UUID, error) {
 }
 
 // LastRestore returns when the last restore that [Migrate] has handled was
-// recorded, or nil when there was none. It reads on db.
-func LastRestore(ctx context.Context, db sqlc.DBTX) (*time.Time, error) {
-	return sqlc.New(db).GetLastRestore(ctx)
+// recorded, or nil when there was none, and the time its data is from, or nil
+// when that is not known. It reads on db.
+func LastRestore(ctx context.Context, db sqlc.DBTX) (restoredAt, dataAsOf *time.Time, err error) {
+	row, err := sqlc.New(db).GetLastRestore(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	return row.RestoredAt, row.DataAsOf, nil
 }
 
 // prepareRestored prepares the database of pool for use after a recorded

@@ -2191,9 +2191,10 @@ takes about a minute.
 The Go code in `backend/internal` has one package per feature for its
 rules, in two areas: `identity/` (accounts, members, first-administrator
 setup, administrator recovery, sign-in, two-factor, registration, email
-verification, password reset, system email, maintenance) and `mail/`
-(connected mailboxes and what is in them). One package per technology connects
-those rules to the outside world, and each sits in the area it serves.
+verification, password reset, system email, maintenance, the notice after a
+restore) and `mail/` (connected mailboxes and what is in them). One package
+per technology connects those rules to the outside world, and each sits in
+the area it serves.
 The HTTP handlers sit in each area, `identity/identityapi` and
 `mail/mailapi`, on the HTTP kit `infra/httpapi`; so does the database
 code, `identity/identitystore` and `mail/mailstore`, on the database kit

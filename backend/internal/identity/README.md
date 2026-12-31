@@ -15,6 +15,7 @@ Every other area learns the signed-in member from its access check.
 - `maintenance`: whether amplop is under maintenance, so that only administrators can use it, its start and end, and the choice of what the end after a restore does with members' passwords.
 - `emailverification`: the link that proves a member reads their email address.
 - [`passwordreset`](passwordreset/README.md): the link that lets a member choose a new password, and the notice afterwards.
+- `restorenotice`: the notice that tells each member amplop was restored from a backup, and its dismissal.
 - [`systememail`](systememail/README.md): the mail server settings an administrator saves, every message amplop sends through them, and the notice that tells every administrator of a change.
 
 Around them, `identityapi` holds the operations, `identityjobs` the background jobs, `identitystore` the PostgreSQL code, `identitycli` the console of `recover-admin`, and `systememail/smtp` the connector to a mail server.
@@ -34,11 +35,12 @@ flowchart TD
     Reset --> Maintenance
     Recovery["recovery"] --> Mail
     Members["members"]
+    RestoreNotice["restorenotice"]
 ```
 
 An arrow is a call from one feature's service to another's.
 The four arrows to `systememail` are sends.
-No feature calls `members`, `setup`, `recovery`, `registration`, `emailverification` or `passwordreset`.
+No feature calls `members`, `setup`, `recovery`, `registration`, `emailverification`, `passwordreset`, or `restorenotice`.
 
 A feature also uses another's types and plain functions with no service call, which no arrow shows, e.g. `account`'s password rule or `maintenance`'s rule on whom it keeps out, and reaches another's tables for a read, e.g. `session` the row that says whether amplop is under maintenance.
 Only writes have one owner ([Queries](../../README.md#queries)).
@@ -68,6 +70,8 @@ A write that changes another feature's tables, or more than one feature's, is on
 - `UpdateRecovery`: `account`'s password and stopped two-factor offer, `totp`'s factor and attempts, `session`'s sessions, sign-ins, and attempts, `passwordreset`'s links, and `recovery`'s job; with the option `--remove-system-email` also `systememail`'s settings and counted test messages, and every account's links.
 
 Each takes its locks in the order the package comment of `internal/infra/postgres` gives.
+
+The rows a recorded restore changes are saved in the database kit's transaction that ends the restore, not in one of `identitystore.DB`: `account`'s passwords (`ExpireAdminUserPasswordsWithoutTOTP`), the maintenance row (`StartMaintenanceAfterRestore`), and `restorenotice`'s row for every account (`SaveRestoreNotices`), in the order `identity.RestoreSteps` gives.
 
 ## Decisions across features
 

@@ -754,12 +754,13 @@ func TestMaintenanceEndRollsBack(t *testing.T) {
 	}
 }
 
-// A start that can't put a restored database under maintenance, or can't stop
-// the password of an administrator without two-factor, fails with the cause and
-// serves nobody, and the restore stays recorded for the next start.
+// A start that can't put a restored database under maintenance, can't stop the
+// password of an administrator without two-factor, or can't save the notices of
+// the restore, fails with the cause and serves nobody, and the restore stays
+// recorded for the next start.
 func TestMaintenanceNotStarted(t *testing.T) {
 	t.Parallel()
-	for _, table := range []string{"maintenance", "users"} {
+	for _, table := range []string{"maintenance", "users", "restore_notices"} {
 		t.Run(table, func(t *testing.T) {
 			t.Parallel()
 			// Given a recorded restore, whose database refuses to change table.
