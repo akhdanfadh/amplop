@@ -298,6 +298,13 @@ The workflow `amplop.system-email-change-notice` tells every administrator
 that a save replaced the system email settings; see
 [`internal/identity/systememail/README.md`](internal/identity/systememail/README.md#how-a-change-is-told).
 
+### Restore notice
+
+The workflow `amplop.restore-notice` emails one member that amplop was
+restored from a backup. The
+[`restorenotice`](internal/identity/restorenotice/restorenotice.go) package
+says why there is an email beside the notice in the app.
+
 ### Password reset emails
 
 The workflows `amplop.password-reset-link` and
@@ -646,10 +653,10 @@ ORDER BY function_id;
 
 DBOS stores an output as base64 of its JSON, hence the decode, e.g.
 `{"Deleted":3,"More":false}` for a cleanup step. Password reset's two
-jobs, the recovery notice, and the system email change notice are saved as
-plain JSON (`serialization` is `portable_json`), so a failed step's `error`
-reads as JSON with the reason in `message`; another job's `error` is its text,
-or base64 when the error is DBOS's own.
+jobs, the recovery notice, the system email change notice, and the restore
+notice are saved as plain JSON (`serialization` is `portable_json`), so a
+failed step's `error` reads as JSON with the reason in `message`; another
+job's `error` is its text, or base64 when the error is DBOS's own.
 
 ## Container image
 
@@ -1020,9 +1027,10 @@ the release of both locks; Air and Compose wait for that before they kill
 delay](../docker/README.md#upgrading-several-copies) comes on top. When
 DBOS's shutdown leaves work running, the copy keeps the client, the pool,
 and both locks until the process exits. The password
-reset link, the password changed notice, and the system email change notice
-are [background jobs](#background-work) saved with their request, so stopping
-loses none; other email is sent inside its request.
+reset link, the password changed notice, the system email change notice, and
+the restore notice are [background jobs](#background-work) saved in the
+transaction that causes them, so stopping loses none; other email is sent
+inside its request.
 
 ## Configuration
 
@@ -2259,9 +2267,9 @@ every feature of the area, for `server` to mount.
   (build tag `ruleguard`), so it is in no binary and in no component of
   `.go-arch-lint.yml`.
 - A feature uses another feature through its `*Service`, which the area's
-  `New` hands it: `emailverification`, `registration`, `passwordreset`, and
-  `recovery` send through the `*systememail.Service`. The one exception is
-  `session`, which checks codes through `totp`'s `*Verifier`
+  `New` hands it: `emailverification`, `registration`, `passwordreset`,
+  `recovery`, and `restorenotice` send through the `*systememail.Service`. The
+  one exception is `session`, which checks codes through `totp`'s `*Verifier`
   ([why](internal/identity/totp/README.md#why-the-code-check-is-a-type-of-its-own)).
   A feature may import another's plain rules directly: `registration` uses
   `account.ValidatePassword` and `account.User`.

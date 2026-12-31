@@ -28,7 +28,7 @@ func registerDismissRestoreNotice(api *httpapi.API, handler restoreNoticeHandler
 		Path:          "/restore-notice/dismiss",
 		Summary:       "Dismiss Restore Notice",
 		Tags:          []string{tagRestoreNotice},
-		Description:   "Marks the signed-in account's notice of a restore dismissed, so clients stop showing it on every page. The notice stays readable. A later restore brings a new notice. Dismissing again changes nothing.",
+		Description:   "Marks the signed-in account's notice of a restore dismissed, so clients stop showing it on every page. The notice stays readable, and an email about the restore that has not gone out still goes. A later restore brings a new notice. Dismissing again changes nothing.",
 		DefaultStatus: http.StatusNoContent,
 		Extensions:    httpapi.Idempotent(),
 	}, handler.handleDismissRestoreNotice)

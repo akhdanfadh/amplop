@@ -157,9 +157,12 @@ type Storage interface {
 	// that actorID started or ended maintenance, or kept or stopped passwords,
 	// all in one transaction. The zero actorID is the host operator. A zero
 	// Change saves and records nothing. With [Change.ExpirePasswords] it records
-	// that too, and expires the passwords last: the events reach the
+	// that too, and expires the passwords after it: the events reach the
 	// administrator's users row, which the lock order allows only before a write
-	// to users. An error from update saves and records nothing, and is returned.
+	// to users. The end of a restore's maintenance also saves, if system email
+	// has passed a test, an email about the restore to each active account that
+	// has none sent or on its way. An error from update saves and records nothing,
+	// and is returned.
 	UpdateMaintenance(ctx context.Context, actorID memberid.ID, update func(Details) (Change, error)) error
 }
 
@@ -291,10 +294,12 @@ func (s *Service) start(ctx context.Context, actorID memberid.ID) (bool, error) 
 
 // End ends maintenance and records actorID, an administrator, as who ended it.
 // The first end after a restore also expires every member's password, unless
-// passwords are kept. When amplop is not under maintenance, it succeeds and
-// saves and records nothing. It returns [ErrSystemEmailNotTested], and changes
-// nothing, when an active member's password would expire and system email has
-// passed no test message since the restore.
+// passwords are kept, and emails each active account not emailed about the
+// restore yet, if system email has passed a test. When amplop is not under
+// maintenance, it succeeds and saves and records nothing. It returns
+// [ErrSystemEmailNotTested], and changes nothing, when an active member's
+// password would expire and system email has passed no test message since the
+// restore.
 func (s *Service) End(ctx context.Context, actorID memberid.ID) error {
 	_, err := s.end(ctx, actorID)
 	return err

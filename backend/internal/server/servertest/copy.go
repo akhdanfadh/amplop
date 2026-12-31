@@ -625,6 +625,7 @@ func testJobs() server.Jobs {
 	jobs.Mail.CheckDelay = 100 * time.Millisecond
 	jobs.Mail.GiveUpDelay = 100 * time.Millisecond
 	jobs.Identity.DiscardDelay = 100 * time.Millisecond
+	jobs.Identity.GiveUpDelay = 100 * time.Millisecond
 	for _, retries := range []*dbosutil.Retries{
 		&jobs.Identity.LinkRetries, &jobs.Identity.NoticeRetries, &jobs.Identity.StorageRetries,
 		&jobs.Mail.SendRetries, &jobs.Mail.CheckRetries,

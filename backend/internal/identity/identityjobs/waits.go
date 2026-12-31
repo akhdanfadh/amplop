@@ -12,17 +12,22 @@ type Waits struct {
 	// LinkRetries retries the send of a password reset link.
 	LinkRetries dbosutil.Retries
 	// NoticeRetries retries the send of a notice, the recovery notice's, the
-	// password changed notice's, and the system email change notice's, inside
-	// the step that sends it, which DBOS does not retry.
+	// password changed notice's, the system email change notice's, and the
+	// restore notice's, inside the step that sends it, which DBOS does not
+	// retry.
 	NoticeRetries dbosutil.Retries
 	// StorageRetries retries the list of administrators of the recovery notice
-	// and of the system email change notice, and the latter's delete of the
-	// replaced settings, each inside its step, which DBOS does not retry.
+	// and of the system email change notice, the latter's delete of the
+	// replaced settings, and the restore notice's give up, each inside its step,
+	// which DBOS does not retry.
 	StorageRetries dbosutil.Retries
 	// DiscardDelay is how long the system email change notice waits before
 	// trying again to delete the replaced settings, when StorageRetries ran
 	// out.
 	DiscardDelay time.Duration
+	// GiveUpDelay is how long the restore notice waits before trying again to
+	// record an email that did not go, when StorageRetries ran out.
+	GiveUpDelay time.Duration
 }
 
 // DefaultWaits returns amplop's waits and retry policies. Each retry policy
@@ -46,5 +51,8 @@ func DefaultWaits() Waits {
 		// The replaced password must not stay for good, e.g. while the database
 		// is down. amplop's choice.
 		DiscardDelay: 15 * time.Minute,
+		// The email must not count as on its way for good, e.g. while the
+		// database is down. amplop's choice.
+		GiveUpDelay: 15 * time.Minute,
 	}
 }

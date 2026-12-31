@@ -6,7 +6,7 @@
 //
 // DESIGN: Every transaction that writes runs at READ COMMITTED and closes
 // each gap between a read and the write that depends on it with a lock.
-// Eight reads stay open, because every order gives a result the two requests
+// Eleven reads stay open, because every order gives a result the two requests
 // give one after the other: the kept session when a member ends the others
 // (identitystore's DeleteUserOtherSessions), the session that stops the
 // two-factor offer (identitystore's StopTOTPOffer), the session that saves
@@ -14,8 +14,10 @@
 // test message (identitystore's ReserveTestMessage), whether amplop is under
 // maintenance at a sign-in (identitystore's StartSignIn), the system email
 // settings and the members that an end of maintenance depends on (both
-// identitystore's UpdateMaintenance), and the sessions a sign-in ends at the
-// cap (identitystore's DeleteUserSurplusSessions), where one that is used
+// identitystore's UpdateMaintenance), the system email settings, the state of
+// maintenance, and the accounts that sending the emails about a restore depends
+// on (all identitystore's EnqueueRestoreEmails), and the sessions a sign-in ends
+// at the cap (identitystore's DeleteUserSurplusSessions), where one that is used
 // meanwhile ends as if the sign-in had come first. The six
 // read-only transactions that fill a page (the conversation list, its
 // count of newer ones, the place counts, one conversation, the labels, and
@@ -64,7 +66,12 @@
 //     single one by its ID with no other lock, or, when the commit that saved
 //     it got no answer, under the lock it was counted under. Saving one waits
 //     for no one, so it needs no rank. A member's restore_notices row sits here
-//     as well: a dismissal locks it with no other lock.
+//     as well: a dismissal, and the job that sends the email about a restore,
+//     lock it with no other lock. The end of a restore's maintenance, and an
+//     administrator who sends those emails, lock many members' in one
+//     statement, by user ID. The end holds their owners' rows only when it
+//     expires members' passwords, and then the members' alone; the
+//     administrator who sends holds none.
 //  6. The connected_accounts row.
 //  7. The account's sync_states row, or its outgoing_messages rows. No
 //     transaction takes both, except a disconnect, whose cascade deletes

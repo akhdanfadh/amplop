@@ -257,6 +257,8 @@ Once you start amplop:
   go out. Their senders find them in the Outbox and can send them again.
 - Once maintenance has ended, everyone whose account was in the backup gets a
   notice in amplop that says what to check.
+- If system email has passed a test, amplop emails administrators about the
+  restore as it starts, and everyone else who is active when maintenance ends.
 `, output)
 			var recorded time.Time
 			require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT recorded_at FROM recorded_restore").Scan(&recorded))

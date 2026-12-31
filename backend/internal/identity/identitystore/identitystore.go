@@ -47,4 +47,8 @@ type Jobs interface {
 	// every active administrator, through the replacement with replacementID,
 	// that the user with actorID changed the system email settings at savedAt.
 	EnqueueSystemEmailChangeNotice(ctx context.Context, tx pgx.Tx, replacementID int64, actorID memberid.ID, savedAt time.Time) error
+
+	// EnqueueRestoreNotice saves, in tx, the workflow that emails the user with
+	// userID about the last restore.
+	EnqueueRestoreNotice(ctx context.Context, tx pgx.Tx, userID memberid.ID) error
 }

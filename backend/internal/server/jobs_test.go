@@ -66,6 +66,7 @@ var mountedJobs = map[string]mountedJob{
 	"amplop.password-changed-notice":    {resumed, goesOn},
 	"amplop.recovery-notice":            {resumed, goesOn},
 	"amplop.system-email-change-notice": {resumed, goesOn},
+	"amplop.restore-notice":             {resumed, cancelled},
 	"amplop.cleanup":                    {compared, goesOn},
 	"amplop.outgoing-message":           {resumed, goesOn},
 	"amplop.account-removal":            {resumed, goesOn},

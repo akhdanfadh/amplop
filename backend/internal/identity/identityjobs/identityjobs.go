@@ -19,6 +19,7 @@ import (
 	"amplop/internal/identity/passwordreset"
 	"amplop/internal/identity/recovery"
 	"amplop/internal/identity/registration"
+	"amplop/internal/identity/restorenotice"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/systememail"
 	"amplop/internal/identity/totp"
@@ -36,7 +37,7 @@ const emailQueue = "amplop.email"
 // has launched, and DBOS's error saving the queue or a schedule.
 func Register(w *dbosutil.Worker, sessions *session.Service, twoFactor *totp.Service, systemEmail *systememail.Service,
 	verification *emailverification.Service, registrations *registration.Service,
-	passwordResets *passwordreset.Service, recoveries *recovery.Service, waits Waits, logger *slog.Logger) error {
+	passwordResets *passwordreset.Service, restoreNotices *restorenotice.Service, recoveries *recovery.Service, waits Waits, logger *slog.Logger) error {
 	// The queue is saved whatever is configured: a copy in the role api
 	// saves runs on it whether or not a worker runs them. A saved one
 	// keeps the limits an operator gave it.
@@ -63,6 +64,7 @@ func Register(w *dbosutil.Worker, sessions *session.Service, twoFactor *totp.Ser
 	return errors.Join(
 		registerRecoveryNotice(w, recoveries, waits, logger),
 		registerSystemEmailChangeNotice(w, systemEmail, waits, logger),
+		registerRestoreNotice(w, restoreNotices, waits, logger),
 		registerPasswordResetLink(w, passwordResets, waits.LinkRetries, logger),
 		registerPasswordChangedNotice(w, passwordResets, waits.NoticeRetries, logger),
 	)

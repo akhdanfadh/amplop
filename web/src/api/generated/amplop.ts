@@ -2094,7 +2094,7 @@ export const getSaveMaintenanceUrl = () => {
 }
 
 /**
- * Starts or ends maintenance. During it only administrators can use amplop, and background work goes on; a member's session stays, and works again once maintenance ends. Each request checks the account's password, also one that changes nothing, and wrong passwords count toward the sign-in limits. A value that amplop is at already changes and records nothing, so a start leaves a restore's maintenance as it is. The end of a restore's maintenance also expires every member's password, unless keepPasswords is saved as true. Each start and each end is recorded in the audit log, and so is that passwords expired.
+ * Starts or ends maintenance. During it only administrators can use amplop, and background work goes on; a member's session stays, and works again once maintenance ends. Each request checks the account's password, also one that changes nothing, and wrong passwords count toward the sign-in limits. A value that amplop is at already changes and records nothing, so a start leaves a restore's maintenance as it is. The end of a restore's maintenance also expires every member's password, unless keepPasswords is saved as true, and then emails each active account that was not emailed about the restore yet, if system email has passed a test. Each start and each end is recorded in the audit log, and so is that passwords expired.
  * @summary Save Maintenance
  */
 export const saveMaintenance = async (newMaintenanceState: NewMaintenanceState, options?: Parameters<typeof transport>[1]): Promise<void> => {
@@ -2147,7 +2147,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SaveMaintenanceMutationVariables = {data: NewMaintenanceState}
 
     /**
- * Starts or ends maintenance. During it only administrators can use amplop, and background work goes on; a member's session stays, and works again once maintenance ends. Each request checks the account's password, also one that changes nothing, and wrong passwords count toward the sign-in limits. A value that amplop is at already changes and records nothing, so a start leaves a restore's maintenance as it is. The end of a restore's maintenance also expires every member's password, unless keepPasswords is saved as true. Each start and each end is recorded in the audit log, and so is that passwords expired.
+ * Starts or ends maintenance. During it only administrators can use amplop, and background work goes on; a member's session stays, and works again once maintenance ends. Each request checks the account's password, also one that changes nothing, and wrong passwords count toward the sign-in limits. A value that amplop is at already changes and records nothing, so a start leaves a restore's maintenance as it is. The end of a restore's maintenance also expires every member's password, unless keepPasswords is saved as true, and then emails each active account that was not emailed about the restore yet, if system email has passed a test. Each start and each end is recorded in the audit log, and so is that passwords expired.
  * @summary Save Maintenance
  */
 export const useSaveMaintenance = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,
@@ -4129,7 +4129,7 @@ export const getDismissRestoreNoticeUrl = () => {
 }
 
 /**
- * Marks the signed-in account's notice of a restore dismissed, so clients stop showing it on every page. The notice stays readable. A later restore brings a new notice. Dismissing again changes nothing.
+ * Marks the signed-in account's notice of a restore dismissed, so clients stop showing it on every page. The notice stays readable, and an email about the restore that has not gone out still goes. A later restore brings a new notice. Dismissing again changes nothing.
  * @summary Dismiss Restore Notice
  */
 export const dismissRestoreNotice = async ( options?: Parameters<typeof transport>[1]): Promise<void> => {
@@ -4182,7 +4182,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
     /**
- * Marks the signed-in account's notice of a restore dismissed, so clients stop showing it on every page. The notice stays readable. A later restore brings a new notice. Dismissing again changes nothing.
+ * Marks the signed-in account's notice of a restore dismissed, so clients stop showing it on every page. The notice stays readable, and an email about the restore that has not gone out still goes. A later restore brings a new notice. Dismissing again changes nothing.
  * @summary Dismiss Restore Notice
  */
 export const useDismissRestoreNotice = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>,

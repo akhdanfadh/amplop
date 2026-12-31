@@ -23,7 +23,13 @@ const (
 
 // ReadMaintenance implements [maintenance.Storage.ReadMaintenance].
 func (db *DB) ReadMaintenance(ctx context.Context) (maintenance.State, error) {
-	row, err := sqlc.New(db.pool).ReadMaintenance(ctx)
+	return readMaintenance(ctx, sqlc.New(db.pool))
+}
+
+// readMaintenance returns whether amplop is under maintenance, and why, without
+// a lock.
+func readMaintenance(ctx context.Context, queries *sqlc.Queries) (maintenance.State, error) {
+	row, err := queries.ReadMaintenance(ctx)
 	if err != nil {
 		return maintenance.State{}, fmt.Errorf("read maintenance: %w", err)
 	}
@@ -122,16 +128,22 @@ func (db *DB) UpdateMaintenance(ctx context.Context, actorID memberid.ID, update
 		if err := postgres.InsertAuditEvent(ctx, tx, change.At, action, actor, nil); err != nil {
 			return fmt.Errorf("record %s: %w", action, err)
 		}
-		if !change.ExpirePasswords {
-			return nil
-		}
-		if err := postgres.InsertAuditEvent(ctx, tx, change.At, memberPasswordsExpiredAction, actor, nil); err != nil {
-			return fmt.Errorf("record the expiry of members' passwords: %w", err)
+		if change.ExpirePasswords {
+			if err := postgres.InsertAuditEvent(ctx, tx, change.At, memberPasswordsExpiredAction, actor, nil); err != nil {
+				return fmt.Errorf("record the expiry of members' passwords: %w", err)
+			}
+
+			// 3. Write users after the events.
+			if err := queries.ExpireMemberUserPasswords(ctx, &change.At); err != nil {
+				return fmt.Errorf("expire members' passwords: %w", err)
+			}
 		}
 
-		// 3. Write users last, after the events.
-		if err := queries.ExpireMemberUserPasswords(ctx, &change.At); err != nil {
-			return fmt.Errorf("expire members' passwords: %w", err)
+		// 4. Save the emails last: who is emailed depends on the reason saved
+		// above, and restore_notices comes after users in the lock order. The end
+		// of maintenance started by hand says nothing of a restore.
+		if change.Action == maintenance.ActionEnd && details.Reason == maintenance.ReasonRestore {
+			return enqueueRestoreEmails(ctx, tx, db.jobs)
 		}
 		return nil
 	})

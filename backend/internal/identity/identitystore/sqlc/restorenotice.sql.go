@@ -26,6 +26,24 @@ func (q *Queries) DismissRestoreNotice(ctx context.Context, arg DismissRestoreNo
 	return err
 }
 
+const endRestoreEmail = `-- name: EndRestoreEmail :exec
+UPDATE restore_notices SET email = $1 WHERE user_id = $2 AND email = 'waiting'
+`
+
+type EndRestoreEmailParams struct {
+	Email  string
+	UserID int64
+}
+
+// Only one that waits: a job that runs again after a crash finds a sent one,
+// which must stay sent. One that runs again after its unsent was saved, and
+// after an administrator sent the email anew, ends the new one as unsent: the
+// list then shows the account, and another press costs a second copy.
+func (q *Queries) EndRestoreEmail(ctx context.Context, arg EndRestoreEmailParams) error {
+	_, err := q.db.Exec(ctx, endRestoreEmail, arg.Email, arg.UserID)
+	return err
+}
+
 const getRestoreNotice = `-- name: GetRestoreNotice :one
 SELECT dismissed_at FROM restore_notices WHERE user_id = $1
 `
@@ -37,14 +55,119 @@ func (q *Queries) GetRestoreNotice(ctx context.Context, userID int64) (*time.Tim
 	return dismissed_at, err
 }
 
+const getWaitingRestoreEmail = `-- name: GetWaitingRestoreEmail :one
+SELECT users.email, users.role, (users.password_expired_at IS NOT NULL)::boolean AS password_expired,
+    (maintenance.reason IS NOT DISTINCT FROM 'restore')::boolean AS restore_maintenance
+FROM restore_notices JOIN users ON users.id = user_id CROSS JOIN maintenance
+WHERE user_id = $1 AND restore_notices.email = 'waiting' AND deactivated_at IS NULL
+`
+
+type GetWaitingRestoreEmailRow struct {
+	Email              string
+	Role               string
+	PasswordExpired    bool
+	RestoreMaintenance bool
+}
+
+// No row: the account is deactivated or gone, or no email waits for it.
+func (q *Queries) GetWaitingRestoreEmail(ctx context.Context, userID int64) (GetWaitingRestoreEmailRow, error) {
+	row := q.db.QueryRow(ctx, getWaitingRestoreEmail, userID)
+	var i GetWaitingRestoreEmailRow
+	err := row.Scan(
+		&i.Email,
+		&i.Role,
+		&i.PasswordExpired,
+		&i.RestoreMaintenance,
+	)
+	return i, err
+}
+
+const listRestoreEmails = `-- name: ListRestoreEmails :many
+SELECT users.email, users.role, restore_notices.email = 'waiting' AS waiting
+FROM restore_notices JOIN users ON users.id = user_id
+WHERE restore_notices.email <> 'sent' AND deactivated_at IS NULL
+ORDER BY users.email
+`
+
+type ListRestoreEmailsRow struct {
+	Email   string
+	Role    string
+	Waiting bool
+}
+
+// The active accounts whose email about the restore is not sent.
+func (q *Queries) ListRestoreEmails(ctx context.Context) ([]ListRestoreEmailsRow, error) {
+	rows, err := q.db.Query(ctx, listRestoreEmails)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRestoreEmailsRow
+	for rows.Next() {
+		var i ListRestoreEmailsRow
+		if err := rows.Scan(&i.Email, &i.Role, &i.Waiting); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockUnsentRestoreEmails = `-- name: LockUnsentRestoreEmails :many
+SELECT users.id, users.role FROM restore_notices JOIN users ON users.id = user_id
+WHERE restore_notices.email = 'unsent' AND deactivated_at IS NULL
+ORDER BY users.id FOR UPDATE OF restore_notices
+`
+
+type LockUnsentRestoreEmailsRow struct {
+	ID   int64
+	Role string
+}
+
+// The active accounts with no email about the restore sent or on its way, and
+// the locks on their rows, so of two that save the emails the second waits and
+// finds them waiting. One who dismissed the banner too: a dismissal ends only
+// the banner.
+func (q *Queries) LockUnsentRestoreEmails(ctx context.Context) ([]LockUnsentRestoreEmailsRow, error) {
+	rows, err := q.db.Query(ctx, lockUnsentRestoreEmails)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LockUnsentRestoreEmailsRow
+	for rows.Next() {
+		var i LockUnsentRestoreEmailsRow
+		if err := rows.Scan(&i.ID, &i.Role); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const startRestoreEmail = `-- name: StartRestoreEmail :exec
+UPDATE restore_notices SET email = 'waiting' WHERE user_id = $1
+`
+
+func (q *Queries) StartRestoreEmail(ctx context.Context, userID int64) error {
+	_, err := q.db.Exec(ctx, startRestoreEmail, userID)
+	return err
+}
+
 const upsertRestoreNotices = `-- name: UpsertRestoreNotices :exec
 INSERT INTO restore_notices (user_id) SELECT id FROM users
-ON CONFLICT (user_id) DO UPDATE SET dismissed_at = NULL
+ON CONFLICT (user_id) DO UPDATE SET email = 'unsent', dismissed_at = NULL
 `
 
 // One for every account, a deactivated one's too: it is shown once the
 // account is reactivated. A row still there from an earlier restore now
-// tells of this one, which nobody has dismissed yet.
+// tells of this one, which nobody was emailed about or dismissed yet.
 func (q *Queries) UpsertRestoreNotices(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, upsertRestoreNotices)
 	return err
