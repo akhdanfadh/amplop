@@ -29,8 +29,9 @@ const (
 	offerStopPath         = totpPath + "/offer/stop"
 )
 
-// The refusals several of two-factor's operations answer, whole, so a body
-// that held more, e.g. the code sent, fails its test.
+// The refusals several of two-factor's operations answer, or of those that
+// ask for the account's password, whole, so a body that held more, e.g. the
+// code sent, fails its test.
 const (
 	alreadyOnProblem         = `{"type":"/api/v0/problems/totp-already-on","status":409,"title":"Two-factor authentication already on","detail":"An authenticator is already confirmed for this account."}`
 	notPendingProblem        = `{"type":"/api/v0/problems/totp-not-pending","status":409,"title":"Enrollment not started","detail":"Start two-factor setup first."}`
@@ -39,8 +40,11 @@ const (
 	notWaitingProblem        = `{"type":"/api/v0/problems/backup-codes-not-waiting","status":409,"title":"Backup codes not waiting","detail":"These backup codes are no longer waiting to be saved."}`
 	wrongPasswordProblem     = `{"type":"/api/v0/problems/invalid-password","status":422,"title":"Incorrect password","detail":"The password is incorrect. Enter the one you sign in with.",
 		"errors":[{"location":"body.currentPassword","message":"The password is incorrect. Enter the one you sign in with."}]}`
-	codesThrottledProblem = `{"type":"/api/v0/problems/totp-throttled","status":429,"title":"Too many code attempts","detail":"Too many failed code attempts."}`
-	longCodeProblem       = `{"type":"/api/v0/problems/validation-error","status":422,"title":"Invalid request","detail":"Correct the rejected request inputs.",
+	missingPasswordProblem = `{"type":"/api/v0/problems/validation-error","status":422,"title":"Invalid request","detail":"Correct the rejected request inputs.",
+		"errors":[{"location":"body.currentPassword","message":"This field is required."}]}`
+	passwordThrottledProblem = `{"type":"/api/v0/problems/sign-in-throttled","status":429,"title":"Too many attempts","detail":"Too many failed attempts."}`
+	codesThrottledProblem    = `{"type":"/api/v0/problems/totp-throttled","status":429,"title":"Too many code attempts","detail":"Too many failed code attempts."}`
+	longCodeProblem          = `{"type":"/api/v0/problems/validation-error","status":422,"title":"Invalid request","detail":"Correct the rejected request inputs.",
 		"errors":[{"location":"body.code","message":"Use at most 6 characters."}]}`
 	unexpectedProblem = `{"type":"/api/v0/problems/internal-error","status":500,"title":"Internal error","detail":"Something went wrong on our side."}`
 )

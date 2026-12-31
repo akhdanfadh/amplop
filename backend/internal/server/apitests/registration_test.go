@@ -26,9 +26,10 @@ const (
 // memberPassword is the password a visitor chooses in these tests.
 const memberPassword = "kate's test password"
 
-// The bodies of Save Registration Settings.
+// The bodies of Save Registration Settings. openBody carries the template
+// administrator's password, which opening asks for.
 const (
-	openBody  = `{"open":true}`
+	openBody  = `{"open":true,"currentPassword":"` + servertest.AdminPassword + `"}`
 	closeBody = `{"open":false}`
 )
 

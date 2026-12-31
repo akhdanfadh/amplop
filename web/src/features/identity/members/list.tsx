@@ -1,24 +1,37 @@
 import { useState, type ReactElement } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { failureMessage, writeFailure } from "@/api/problem";
+import { failureMessage } from "@/api/problem";
 import {
   getListMembersQueryKey,
   useDeactivateMember,
   useReactivateMember,
 } from "@/api/generated/amplop";
 import { useLiveSession } from "@/api/session";
-import type { Member, ResponseChangedMember, ResponseListedMembers } from "@/api/generated/model";
-import { ConfirmDialog } from "@/components/confirm-dialog";
+import type {
+  Member,
+  PasswordProof,
+  ResponseChangedMember,
+  ResponseListedMembers,
+} from "@/api/generated/model";
 import { Address } from "@/components/address";
 import { textLinkClass } from "@/components/link-style";
 import { SettingsList } from "@/components/settings-list";
+import { PasswordDialog, type PasswordQuestion } from "@/features/identity/password-proof/dialog";
+import type { ApiError } from "@/api/transport";
 import { MemberRow } from "./row";
-import { actionConsequence, actionWords, type MemberAction } from "./text";
+import { actionWords, changeWords, type MemberAction } from "./text";
+
+/**
+ * What a dialog asks before a change of a member, which it sends with the
+ * password.
+ */
+type MemberQuestion = PasswordQuestion<ResponseChangedMember, { id: number; data: PasswordProof }>;
 
 /**
  * MemberList lists every account and deactivates or reactivates members,
- * each change confirmed and held in a dialog until the server answers.
+ * each change asked for in a dialog that takes the account's password and holds
+ * it until the server answers.
  * yourEmail is the signed-in account's address, marked You. Under a list of
  * one, a line leads to Registration.
  *
@@ -36,6 +49,7 @@ export function MemberList({
   const [asked, setAsked] = useState<{ action: MemberAction; member: Member }>();
   const writeOptions = {
     mutation: {
+      // Each holds the password it sent, which must not outlive its dialog.
       gcTime: 0,
       // A list read that started before the write could land after it.
       onMutate: () => client.cancelQueries({ queryKey: getListMembersQueryKey(), exact: true }),
@@ -46,20 +60,29 @@ export function MemberList({
   };
   const deactivate = useDeactivateMember(writeOptions);
   const reactivate = useReactivateMember(writeOptions);
-  const write = asked?.action === "reactivate" ? reactivate : deactivate;
-  const words = asked && actionWords[asked.action];
 
-  // choose opens the dialog that confirms action for member.
-  function choose(action: MemberAction, member: Member): void {
-    deactivate.reset();
-    reactivate.reset();
-    setAsked({ action, member });
-  }
-
-  // confirm sends the change the dialog asks about, to member.
-  function confirm(member: Member): void {
-    if (write.isPending) return;
-    write.mutate({ id: member.id }, { onSuccess: () => setAsked(undefined) });
+  // questionOf is what action's dialog asks, while it is the one asked.
+  function questionOf(action: MemberAction): MemberQuestion | undefined {
+    if (asked?.action !== action) return undefined;
+    const { member } = asked;
+    const words = actionWords[action];
+    const { consequence, reason } = changeWords(action, underMaintenance);
+    return {
+      title: (
+        <>
+          {words.action} <Address email={member.email} after="?" />
+        </>
+      ),
+      label: `${words.action} ${member.email}?`,
+      text: consequence,
+      reason,
+      button: words.confirm,
+      working: words.working,
+      tone: action === "deactivate" ? "destructive" : "default",
+      message: (err) => failureOf(err, action, member),
+      variables: (currentPassword) => ({ id: member.id, data: { currentPassword } }),
+      onDone: () => setAsked(undefined),
+    };
   }
 
   // showChanged puts the member from result into the cached list, so its
@@ -87,7 +110,7 @@ export function MemberList({
             key={member.id}
             member={member}
             you={member.email === yourEmail}
-            onChoose={(action) => choose(action, member)}
+            onChoose={(action) => setAsked({ action, member })}
           />
         ))}
       </SettingsList>
@@ -100,33 +123,31 @@ export function MemberList({
           whether people can create their own member account.
         </p>
       )}
-      <ConfirmDialog
-        question={
-          asked &&
-          words && {
-            title: (
-              <>
-                {words.action} <Address email={asked.member.email} after="?" />
-              </>
-            ),
-            description: actionConsequence(asked.action, underMaintenance),
-            action: words.confirm,
-            working: words.working,
-            tone: asked.action === "deactivate" ? "destructive" : "default",
-            failure: writeFailure(write.error, (err) =>
-              failureMessage(
-                err,
-                // Repeating an action changes nothing the second time.
-                `${asked.member.email} might not have been ${words.done}. Try again.`,
-                `Couldn't ${words.verb} ${asked.member.email}.`,
-              ),
-            ),
-            onConfirm: () => confirm(asked.member),
-          }
-        }
-        pending={write.isPending}
+      <PasswordDialog
+        question={questionOf("deactivate")}
+        email={yourEmail}
+        mutation={deactivate}
+        onClose={() => setAsked(undefined)}
+      />
+      <PasswordDialog
+        question={questionOf("reactivate")}
+        email={yourEmail}
+        mutation={reactivate}
         onClose={() => setAsked(undefined)}
       />
     </>
+  );
+}
+
+/**
+ * failureOf words why action on member failed with err.
+ */
+function failureOf(err: ApiError, action: MemberAction, member: Member): string {
+  const words = actionWords[action];
+  return failureMessage(
+    err,
+    // Repeating an action changes nothing the second time.
+    `${member.email} might not have been ${words.done}. Try again.`,
+    `Couldn't ${words.verb} ${member.email}.`,
   );
 }

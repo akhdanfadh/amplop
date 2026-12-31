@@ -11,8 +11,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
   AlertDialogTrigger,
-  unreadMs,
 } from "./alert-dialog";
+import { unseenMs } from "@/components/hold-until-seen";
 import { dropQuickRepeats } from "@/lib/quick-repeat";
 import { fakeClock } from "@/test/clock";
 import { cutOffClosing } from "@/test/closing";
@@ -126,8 +126,8 @@ describe("AlertDialog", () => {
   });
 
   it.each([
-    { name: "takes no press just before it has shown for a moment", ms: unreadMs - 1, confirms: 0 },
-    { name: "takes a press after that", ms: unreadMs, confirms: 1 },
+    { name: "takes no press just before it has shown for a moment", ms: unseenMs - 1, confirms: 0 },
+    { name: "takes a press after that", ms: unseenMs, confirms: 1 },
   ])("$name", async ({ ms, confirms }) => {
     // Given
     const clock = fakeClock();
@@ -158,7 +158,7 @@ describe("AlertDialog", () => {
     const action = page.getByRole("button", { name: "Disconnect Studio" });
     await expect.element(action).toBeInTheDocument();
     vi.unstubAllGlobals();
-    await clock.advance(unreadMs);
+    await clock.advance(unseenMs);
     for (const draw of frames) draw(performance.now());
 
     // When
@@ -187,13 +187,28 @@ describe("AlertDialog", () => {
     const tap = ["pointerdown", "pointerup", "click"].map((type) => new PointerEvent(type, finger));
     await settled();
     await clock.advance(0);
-    await clock.advance(unreadMs);
+    await clock.advance(unseenMs);
 
     // When
     for (const event of tap) action.element().dispatchEvent(event);
 
     // Then
     expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it("keeps focus on Cancel at a press on its action that comes too soon", async () => {
+    // Given
+    fakeClock();
+    await render(<Confirm onConfirm={() => undefined} />);
+    await userEvent.click(page.getByRole("button", { name: "Disconnect" }));
+    await expect.element(page.getByRole("button", { name: "Cancel" })).toHaveFocus();
+    await settled();
+
+    // When
+    await userEvent.click(page.getByRole("button", { name: "Disconnect Studio" }), { force: true });
+
+    // Then
+    await expect.element(page.getByRole("button", { name: "Cancel" })).toHaveFocus();
   });
 
   it("takes no press at first when it opens again either", async () => {
@@ -205,7 +220,7 @@ describe("AlertDialog", () => {
     await userEvent.click(opener);
     await expect.element(page.getByRole("alertdialog")).toBeVisible();
     await settled();
-    await clock.advance(unreadMs);
+    await clock.advance(unseenMs);
     await userEvent.keyboard("{Escape}");
     await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
     await userEvent.click(opener);

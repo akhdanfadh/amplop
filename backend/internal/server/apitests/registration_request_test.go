@@ -335,7 +335,7 @@ func TestRegistrationRequestRefused(t *testing.T) {
 			_, err := deployment.DB.Exec(t.Context(), "UPDATE system_email SET password_key_id = '9'")
 			require.NoError(t, err)
 			markTested(t, deployment)
-			resp := put(t, admin, api.URL.JoinPath(registrationSettingsPath).String(), `{"open":true}`)
+			resp := put(t, admin, api.URL.JoinPath(registrationSettingsPath).String(), openBody)
 			require.Equal(t, http.StatusOK, resp.StatusCode)
 			if c.refuseClear {
 				_, err = deployment.DB.Exec(t.Context(), `CREATE FUNCTION refuse_write() RETURNS trigger LANGUAGE plpgsql AS

@@ -1,13 +1,15 @@
 import { useState, type ReactElement } from "react";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { useStartTOTPEnrollment } from "@/api/generated/amplop";
 import { failureMessage } from "@/api/problem";
 import type { ApiError } from "@/api/transport";
 import { shownAfterMs } from "@/api/updating";
+import { unseenMs } from "@/components/hold-until-seen";
 import { androidBack } from "@/test/android-back";
 import { fakeClock } from "@/test/clock";
 import { holdClosing } from "@/test/hold-closing";
+import { tap } from "@/test/press";
 import { testQueryClient } from "@/test/query-client";
 import { renderWithQueries } from "@/test/render-with-queries";
 import {
@@ -125,6 +127,68 @@ async function send(): Promise<void> {
   await userEvent.click(confirm());
 }
 
+/**
+ * openFilled opens the dialog and fills its field at once, as a browser with a
+ * saved password does, and returns when that was, by the page's clock.
+ */
+async function openFilled(): Promise<number> {
+  await userEvent.click(opener());
+  await userEvent.fill(field(), typed);
+  await expect.poll(() => document.querySelector("[data-entering]")).toBeNull();
+  return performance.now();
+}
+
+/**
+ * hearAsMadeAt has the page hear every press from now on as made at time, as
+ * one that was too busy to hear it sooner does, until the test ends.
+ */
+function hearAsMadeAt(time: number): void {
+  const stopped = new AbortController();
+  for (const type of ["pointerdown", "mousedown", "pointerup", "click", "keydown"])
+    window.addEventListener(
+      type,
+      (event) => Object.defineProperty(event, "timeStamp", { value: time }),
+      { capture: true, signal: stopped.signal },
+    );
+  onTestFinished(() => stopped.abort());
+}
+
+/**
+ * The ways a member sends the form.
+ */
+const ways = [
+  { by: "Enter", send: () => userEvent.keyboard("{Enter}") },
+  {
+    by: "Enter on its button",
+    send: async () => {
+      focusOn(confirm().element());
+      await userEvent.keyboard("{Enter}");
+    },
+  },
+  { by: "a mouse", send: () => userEvent.click(confirm()) },
+  { by: "a finger", send: () => tap(confirm().element()) },
+];
+
+/**
+ * eventAt returns a pointer's event of type made at time.
+ */
+function eventAt(type: string, time: number, init: PointerEventInit = {}): Event {
+  const event = new PointerEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    pointerId: 1,
+    ...init,
+  });
+  return Object.defineProperty(event, "timeStamp", { value: time });
+}
+
+/**
+ * focusOn gives element focus, as Tab would.
+ */
+function focusOn(element: Element): void {
+  if (element instanceof HTMLElement) element.focus();
+}
+
 describe("PasswordDialog", () => {
   it("asks in its field, says why, and names the form and the dialog", async () => {
     // Given
@@ -237,6 +301,170 @@ describe("PasswordDialog", () => {
     ]);
   });
 
+  // The field is filled at once, as a browser with a saved password does.
+  it.each([
+    { by: "Enter", when: "just before", ms: unseenMs - 1, sends: 0 },
+    { by: "Enter", when: "once", ms: unseenMs, sends: 1 },
+    { by: "a press", when: "just before", ms: unseenMs - 1, sends: 0 },
+    { by: "a press", when: "once", ms: unseenMs, sends: 1 },
+    { by: "the browser itself", when: "just before", ms: unseenMs - 1, sends: 0 },
+  ])("sends $sends times by $by $when it has shown for a moment", async ({ by, ms, sends }) => {
+    // Given
+    const clock = fakeClock();
+    const server = await show();
+    await userEvent.click(opener());
+    await userEvent.fill(field(), typed);
+    await expect.poll(() => document.querySelector("[data-entering]")).toBeNull();
+    await clock.advance(ms);
+
+    // When: a member's press, which waits for nothing.
+    if (by === "Enter") await userEvent.keyboard("{Enter}");
+    else if (by === "the browser itself") document.querySelector("form")?.requestSubmit();
+    else await userEvent.click(confirm(), { force: true });
+
+    // Then
+    await clock.advance(0);
+    expect(server.requests).toHaveLength(sends);
+  });
+
+  it.each(ways)(
+    "sends nothing by $by made too soon, also when a busy page hears it late",
+    async ({ send: sendIt }) => {
+      // Given
+      const clock = fakeClock();
+      const server = await show();
+      const made = await openFilled();
+      await clock.advance(0);
+      await clock.advance(unseenMs);
+      hearAsMadeAt(made);
+
+      // When
+      await sendIt();
+
+      // Then
+      await clock.advance(0);
+      expect(server.requests).toEqual([]);
+    },
+  );
+
+  it("keeps focus in its field at a press on its button made too soon and heard late", async () => {
+    // Given
+    const clock = fakeClock();
+    await show();
+    const made = await openFilled();
+    await clock.advance(0);
+    await clock.advance(unseenMs);
+    hearAsMadeAt(made);
+
+    // When
+    await userEvent.click(confirm());
+
+    // Then
+    await expect.element(field()).toHaveFocus();
+  });
+
+  // A screen reader's click can come with no press before it.
+  it.each([
+    { press: "got its click", ownClick: true, detail: 1 },
+    { press: "got none", ownClick: false, detail: 0 },
+  ])("takes a click with no press after an early one that $press", async ({ ownClick, detail }) => {
+    // Given
+    const clock = fakeClock();
+    const server = await show();
+    const made = await openFilled();
+    await clock.advance(0);
+    await clock.advance(unseenMs);
+    const button = confirm().element();
+    const now = performance.now();
+    button.dispatchEvent(eventAt("pointerdown", made));
+    if (ownClick) button.dispatchEvent(eventAt("click", now, { detail: 1 }));
+
+    // When
+    button.dispatchEvent(eventAt("click", now, { detail }));
+
+    // Then
+    await expect.poll(() => server.requests).toHaveLength(1);
+  });
+
+  it("moves focus to its field at a press on it, also at first", async () => {
+    // Given
+    fakeClock();
+    await show();
+    await openFilled();
+    focusOn(cancel().element());
+
+    // When
+    await userEvent.click(field(), { force: true });
+
+    // Then
+    await expect.element(field()).toHaveFocus();
+  });
+
+  it.each([
+    { place: "its field", press: () => userEvent.click(field(), { force: true }) },
+    { place: "its button", press: () => userEvent.click(confirm(), { force: true }) },
+    { place: "its title", press: () => userEvent.click(dialog().getByRole("heading")) },
+    {
+      place: "its edge",
+      press: () => userEvent.click(dialog(), { position: { x: 3, y: 3 } }),
+    },
+  ])("takes what is typed after a press on $place at first", async ({ press }) => {
+    // Given
+    fakeClock();
+    await show();
+    await userEvent.click(opener());
+    await expect.element(field()).toHaveFocus();
+    await expect.poll(() => document.querySelector("[data-entering]")).toBeNull();
+
+    // When
+    await press();
+    await userEvent.keyboard("secret");
+
+    // Then
+    await expect.element(field()).toHaveValue("secret");
+  });
+
+  it("closes at once by Enter on Cancel", async () => {
+    // Given
+    fakeClock();
+    const server = await show();
+    await openFilled();
+    focusOn(cancel().element());
+
+    // When
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await expect.element(dialog()).not.toBeInTheDocument();
+    expect(server.requests).toEqual([]);
+  });
+
+  it("sends nothing at first either when it opens for another while it fades", async () => {
+    // Given a question that has been read, and fades.
+    const clock = fakeClock();
+    const server = await show();
+    await userEvent.click(opener());
+    await expect.element(field()).toHaveFocus();
+    await clock.advance(0);
+    await clock.advance(unseenMs);
+    holdClosing();
+    await userEvent.click(cancel());
+    await expect.poll(closing).not.toBeNull();
+    // By its own click(), since the fading dialog still covers it.
+    const bo = page.getByRole("button", { name: "Let Bo in", includeHidden: true }).element();
+    if (!(bo instanceof HTMLElement)) throw new Error("No button.");
+    bo.click();
+    await expect.element(page.getByRole("dialog", { name: "Let Bo in?" })).toBeVisible();
+    await userEvent.fill(field(), typed);
+
+    // When
+    await userEvent.keyboard("{Enter}");
+
+    // Then
+    await clock.advance(0);
+    expect(server.requests).toEqual([]);
+  });
+
   it("stays and says so while amplop is updating", async () => {
     // Given
     const clock = fakeClock();
@@ -244,8 +472,14 @@ describe("PasswordDialog", () => {
     const copy = copyThatUpdates();
     copy.state = "updating";
 
+    await userEvent.click(opener());
+    await userEvent.fill(field(), typed);
+    // The question has been read.
+    await clock.advance(0);
+    await clock.advance(unseenMs);
+
     // When it has waited as long as a write does.
-    await send();
+    await userEvent.click(confirm());
     await clock.advance(2 * shownAfterMs);
 
     // Then

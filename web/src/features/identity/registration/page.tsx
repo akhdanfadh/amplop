@@ -3,6 +3,7 @@ import {
   useGetRegistrationSettings,
   type GetRegistrationSettingsQueryResult,
 } from "@/api/generated/amplop";
+import type { CurrentSession } from "@/api/generated/model";
 import { useReadFailure } from "@/api/read-failure";
 import { RefreshError } from "@/components/refresh-error";
 import { loadedFreshMs } from "@/api/cached-read";
@@ -12,11 +13,14 @@ import { SettingsPage } from "@/components/settings-page";
 
 /**
  * RegistrationPage is whether visitors can create their own accounts.
- * loaded is the settings its route read before the page drew.
+ * session is the signed-in member's, and loaded the settings its route read
+ * before the page drew.
  */
 export function RegistrationPage({
+  session,
   loaded,
 }: {
+  session: CurrentSession;
   loaded: GetRegistrationSettingsQueryResult;
 }): ReactElement {
   const read = useGetRegistrationSettings({ query: { staleTime: loadedFreshMs } });
@@ -30,7 +34,7 @@ export function RegistrationPage({
       lead="Whether visitors can create their own member account on this amplop."
     >
       <RefreshError message="Couldn't refresh registration." failure={failure} />
-      <RegistrationSection settings={settings} />
+      <RegistrationSection settings={settings} email={session.email} />
     </SettingsPage>
   );
 }

@@ -155,8 +155,9 @@ The web app reads these from the contract; keep them stable:
   title of at most five words, e.g. "Sign In with Code"; what it does in
   detail goes in `Description`.
 - A signed-in operation that lets someone in who could not get in before,
-  e.g. a save of the system email settings, takes the account's password
-  as `currentPassword` in the same request:
+  or takes away someone else's access, e.g. a save of the system email
+  settings or a member's deactivation, takes the account's password as
+  `currentPassword` in the same request:
   `backend/internal/identity/README.md`, "Decisions across features".
 - A signed-in operation answers 401 only when no session is left, always
   with the type `unauthenticated`: the web reads that type as no session

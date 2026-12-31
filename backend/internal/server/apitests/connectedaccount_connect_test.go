@@ -346,7 +346,7 @@ func TestConnectedAccountDeactivatedDuringConnect(t *testing.T) {
 
 	// When an administrator deactivates the member, and Google's answer
 	// arrives.
-	deactivated := post(t, admin, api.URL.JoinPath("/api/v0/members", strconv.FormatInt(memberID(t, deployment, servertest.MemberEmail), 10), "deactivate").String(), "")
+	deactivated, body := changeMember(t, api, admin, memberID(t, deployment, servertest.MemberEmail), "deactivate")
 	held.Release(t)
 	// The callback saves the first sync before it answers, so the wait
 	// below finds the sync once the answer is in.
@@ -355,7 +355,7 @@ func TestConnectedAccountDeactivatedDuringConnect(t *testing.T) {
 
 	// Then the account is saved, and its first sync asked Google for no
 	// token: the exchange was the only token request.
-	require.Equal(t, http.StatusOK, deactivated.StatusCode)
+	require.Equal(t, http.StatusOK, deactivated, "body: %s", body)
 	assert.Equal(t, "/connected-accounts?outcome=connected", location)
 	var accounts int
 	require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT count(*) FROM connected_accounts").Scan(&accounts))

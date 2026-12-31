@@ -354,14 +354,14 @@ func TestConnectedAccountDeactivatedDuringSync(t *testing.T) {
 
 	// When an administrator deactivates the member, and Gmail's answer
 	// arrives.
-	deactivated := post(t, admin, api.URL.JoinPath("/api/v0/members", strconv.FormatInt(memberID(t, deployment, servertest.MemberEmail), 10), "deactivate").String(), "")
+	deactivated, body := changeMember(t, api, admin, memberID(t, deployment, servertest.MemberEmail), "deactivate")
 	listed := deployment.Gmail.Requests(http.MethodGet, messagesPath)
 	held.Release(t)
 	status := waitForSyncEnd(t, deployment, account, "running")
 
 	// Then the first page is copied, no page is listed after it, and the
 	// sync waits. Any other ending, e.g. a failure, fails the test.
-	require.Equal(t, http.StatusOK, deactivated.StatusCode)
+	require.Equal(t, http.StatusOK, deactivated, "body: %s", body)
 	assert.Equal(t, listed, deployment.Gmail.Requests(http.MethodGet, messagesPath), "no second page listed")
 	assert.Zero(t, deployment.Gmail.Requests(http.MethodGet, secondPage), "no second page fetched")
 	assert.Equal(t, listPage, messageCount(t, deployment, account))

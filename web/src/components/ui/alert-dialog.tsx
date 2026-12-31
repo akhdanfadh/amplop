@@ -14,6 +14,7 @@ import {
 } from "react-aria-components";
 
 import { Button, type ButtonProps } from "@/components/ui/button";
+import { HoldUntilSeen } from "@/components/hold-until-seen";
 
 /**
  * AlertDialogTrigger opens the AlertDialog among its children when the
@@ -33,9 +34,10 @@ function AlertDialogTrigger(props: DialogTriggerProps) {
  * AlertDialogDescription is React Aria's description slot, so the dialog
  * is described by it; there is no AlertDialogMedia, shadcn's place for an
  * icon; Cancel takes focus as the dialog opens; the pointer can press
- * nothing in it until it has shown for a moment (Unread); AlertDialogAction
- * can leave closing to its caller (closes); and one that isDismissable stays
- * open after a double click on its button (closesOnOutsidePress).
+ * nothing in it until it has shown for a moment (HoldUntilSeen);
+ * AlertDialogAction can leave closing to its caller (closes); and one that
+ * isDismissable stays open after a double click on its button
+ * (closesOnOutsidePress).
  */
 function AlertDialog({
   className,
@@ -71,55 +73,10 @@ function AlertDialog({
           role="alertdialog"
           className="flex flex-col gap-6 p-6 outline-none"
         >
-          <Unread>{children}</Unread>
+          <HoldUntilSeen>{children}</HoldUntilSeen>
         </Dialog>
       </Modal>
     </ModalOverlay>
-  );
-}
-
-/**
- * How long a dialog takes no press once it shows, amplop's own choice, in
- * milliseconds: nobody has read its question before.
- */
-export const unreadMs = 500;
-
-/**
- * Unread keeps the pointer from children until the dialog around them has
- * shown for unreadMs, so a press aimed at what it came up over, e.g. an
- * impatient second one on a slow phone, answers nothing. dropQuickRepeats
- * alone would let through a second press that lands farther off or comes
- * later. The keyboard is not held: Cancel has focus, so a second Enter only
- * cancels.
- *
- * DESIGN: by CSS first, not only by ignoring the press, so a browser test's
- * click waits for the button by itself. One opened again while it still
- * closes is not held anew: its question has been read.
- */
-function Unread({ children }: { children: React.ReactNode }) {
-  // The time, by the page's clock, from which a press counts.
-  const [takesFrom, setTakesFrom] = React.useState(Infinity);
-
-  React.useEffect(() => {
-    // From the frame that draws it: a busy page can have the dialog long
-    // before it shows it. Nothing to stop when the dialog closes sooner: React
-    // ignores a state set after that
-    // (https://github.com/reactwg/react-18/discussions/82).
-    requestAnimationFrame(() => setTimeout(() => setTakesFrom(performance.now()), unreadMs));
-  }, []);
-
-  return (
-    <div
-      className={cn("contents", takesFrom === Infinity && "pointer-events-none")}
-      // NOTE: after a page was too busy to answer, Chromium can run the timer
-      // above before it hands over a tap made earlier, so the tap's own time
-      // counts too.
-      onPointerDownCapture={(event) => {
-        if (event.timeStamp < takesFrom) event.stopPropagation();
-      }}
-    >
-      {children}
-    </div>
   );
 }
 

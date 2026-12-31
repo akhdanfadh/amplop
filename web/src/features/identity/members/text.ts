@@ -35,6 +35,11 @@ type Words = {
    * What the change means for the member, in the dialog.
    */
   consequence: string;
+  /**
+   * Why it asks for the password, which ends the sentence under the field's
+   * name (PasswordQuestion).
+   */
+  reason: string;
 };
 
 /**
@@ -50,6 +55,7 @@ export const actionWords: Record<MemberAction, Words> = {
     done: "deactivated",
     consequence:
       "They will be signed out of every browser and won't be able to sign in. Their connected accounts will stop syncing, and messages still waiting to be sent will fail. Their member account, their connected accounts, and the mail already here will be kept, and you can reactivate them later.",
+    reason: "this takes away their access",
   },
   reactivate: {
     action: "Reactivate",
@@ -59,26 +65,33 @@ export const actionWords: Record<MemberAction, Words> = {
     done: "reactivated",
     consequence:
       "They will be able to sign in as before, and their connected accounts will sync again. Messages that failed while they were deactivated stay unsent until they send them again.",
+    reason: "this lets them back in",
   },
 };
 
 /**
- * What an action means during maintenance, where it differs.
+ * What a reactivation's dialog says during maintenance, when nobody but an
+ * administrator can sign in: both halves, so that neither promises more than
+ * the other.
  */
-const maintenanceConsequences: Partial<Record<MemberAction, string>> = {
-  reactivate:
+const maintenanceReactivation = {
+  consequence:
     "Their connected accounts will sync again now, and they will be able to sign in as before once maintenance ends. Messages that failed while they were deactivated stay unsent until they send them again.",
+  reason: "this lets them back in once maintenance ends",
 };
 
 /**
- * actionConsequence says what action means for the member, underMaintenance
- * saying whether amplop is under maintenance.
+ * changeWords says what action means for the member and why it asks for the
+ * password, underMaintenance saying whether amplop is under maintenance. A
+ * deactivation says the same in both states.
  */
-export function actionConsequence(action: MemberAction, underMaintenance: boolean): string {
-  return (
-    (underMaintenance ? maintenanceConsequences[action] : undefined) ??
-    actionWords[action].consequence
-  );
+export function changeWords(
+  action: MemberAction,
+  underMaintenance: boolean,
+): Pick<Words, "consequence" | "reason"> {
+  return action === "reactivate" && underMaintenance
+    ? maintenanceReactivation
+    : actionWords[action];
 }
 
 /**

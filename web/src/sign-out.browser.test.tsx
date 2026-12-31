@@ -7,7 +7,7 @@ import { clearAccountData } from "@/api/account-data";
 import { getGetCurrentSessionQueryKey } from "@/api/generated/amplop";
 import type { TotpStatus, WaitingBackupCodes } from "@/api/generated/model";
 import { firstLoadHiddenMs } from "@/components/route-states";
-import { unreadMs } from "@/components/ui/alert-dialog";
+import { unseenMs } from "@/components/hold-until-seen";
 import { Button } from "@/components/ui/button";
 import { showError, showNotice } from "@/components/ui/toast";
 import { answerMs, asksAfterMs, useSignOut } from "@/features/identity/auth/use-sign-out";
@@ -567,12 +567,12 @@ const signOutsSent = () => api.server.requests.filter(({ method }) => method ===
 const overChanges = () => page.getByRole("alertdialog", { name: /mail changes are done/ });
 
 /**
- * takePresses has the question open on the page take presses (unreadMs).
+ * takePresses has the question open on the page take presses (unseenMs).
  */
 async function takePresses(clock: Clock): Promise<void> {
   await expect.element(question()).toBeVisible();
   await clock.advance(0);
-  await clock.advance(unreadMs);
+  await clock.advance(unseenMs);
 }
 
 /**

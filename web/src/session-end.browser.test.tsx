@@ -11,9 +11,9 @@ import {
 } from "@/api/generated/amplop";
 import type {
   ConversationRow,
-  ListedMembers,
   ListedSession,
   ListedSessions,
+  Member,
   RegistrationSettings,
   TotpEnrollment,
   TotpStatus,
@@ -27,7 +27,7 @@ import { cancelSetup, toCodes, toQr } from "@/features/identity/totp/test/helper
 import { refreshNewest } from "@/features/mail/conversations/mail-data";
 import { withoutTwoFactor } from "@/features/identity/totp/text";
 import { appRouter } from "@/test/app-router";
-import { unreadMs } from "@/components/ui/alert-dialog";
+import { unseenMs } from "@/components/hold-until-seen";
 import { fakeClock, type Clock } from "@/test/clock";
 import { conversation, listedAccount, mailApi, message, type MailApi } from "@/test/mail-api";
 import {
@@ -109,21 +109,17 @@ const enrollment: TotpEnrollment = {
 };
 
 /**
- * The members of this amplop, one beside the administrator who looks.
+ * The one member of this amplop beside the administrator who looks.
  */
-const members: ListedMembers = {
-  members: [
-    {
-      id: 2,
-      email: "bo@example.com",
-      role: "member",
-      joinedAt: "2026-03-01T09:00:00Z",
-      emailVerified: true,
-      totpEnabled: false,
-      deactivatedAt: null,
-      allowedActions: ["deactivate", "reactivate"],
-    },
-  ],
+const bo: Member = {
+  id: 2,
+  email: "bo@example.com",
+  role: "member",
+  joinedAt: "2026-03-01T09:00:00Z",
+  emailVerified: true,
+  totpEnabled: false,
+  deactivatedAt: null,
+  allowedActions: ["deactivate", "reactivate"],
 };
 
 const registration: RegistrationSettings = {
@@ -149,7 +145,7 @@ async function open(
   api.server.on("GET", "/api/v0/totp", () => data(twoFactor));
   api.server.on("POST", "/api/v0/totp/backup-codes", () => data(newCodes));
   api.server.on("GET", "/api/v0/sessions", () => data(browsers));
-  api.server.on("GET", "/api/v0/members", () => data(members));
+  api.server.on("GET", "/api/v0/members", () => data({ members: [bo] }));
   api.server.on("GET", "/api/v0/registration/settings", () => data(registration));
   // The one message of row, from Bo, for the reply to answer.
   api.messages[row.id] = [message(row)];
@@ -304,7 +300,7 @@ async function confirm(action: string, clock: Clock): Promise<void> {
   const button = page.getByRole("alertdialog").getByRole("button", { name: action });
   await expect.element(button).toBeVisible();
   await clock.advance(0);
-  await clock.advance(unreadMs);
+  await clock.advance(unseenMs);
   await userEvent.click(button);
 }
 
@@ -359,8 +355,8 @@ describe("the page of a session that ended by itself", () => {
       return noSession();
     });
     await userEvent.click(page.getByRole("button", { name: "Deactivate" }));
-    const dialog = page.getByRole("alertdialog");
-    await userEvent.click(dialog.getByRole("button", { name: "Deactivate member" }));
+    const dialog = page.getByRole("dialog");
+    await answerPasswordDialog("Deactivate member");
     await expect.element(dialog.getByRole("button", { name: "Deactivating..." })).toBeVisible();
     const who = keepSilent("/api/v0/sessions/current");
     api.signedOut = true;
@@ -492,7 +488,7 @@ describe("an ended session", () => {
     // The dialog takes no press before, counted from the frame that draws it,
     // which advance(0) waits for.
     await clock.advance(0);
-    await clock.advance(unreadMs);
+    await clock.advance(unseenMs);
     await userEvent.click(discard);
 
     await expect
@@ -697,33 +693,47 @@ describe("an ended session", () => {
     },
   );
 
-  it("answers a save of system email on a kept page with the banner's link, and asks for no password", async () => {
-    // Given changed settings on a page kept signed out.
-    const router = await openWithUnsent({ session: adminSession });
-    await userEvent.click(page.getByRole("button", { name: "Minimise" }));
-    await router.navigate({ to: "/settings/system-email" });
-    await changeSystemEmail();
-    await findSessionEnded(router);
-    const sent = api.server.requests.length;
-    const signIn = banner().getByRole("link", { name: "sign in" });
+  it.each([
+    { write: "Save only", address: "/settings/system-email", before: changeSystemEmail },
+    { write: "Open registration", address: "/settings/registration" },
+    { write: "Deactivate", address: "/settings/members" },
+    {
+      write: "Reactivate",
+      address: "/settings/members",
+      members: [{ ...bo, deactivatedAt: "2026-11-02T09:30:00Z" }],
+    },
+  ])(
+    "answers $write on a kept page with the banner's link, and asks for no password",
+    async ({ write, address, members = [bo], before }) => {
+      // Given a page kept signed out, for "Save only" with changed settings.
+      const router = await openWithUnsent({ session: adminSession });
+      api.server.on("GET", "/api/v0/members", () => data({ members }));
+      await userEvent.click(page.getByRole("button", { name: "Minimise" }));
+      await router.navigate({ href: address });
+      await before?.();
+      await findSessionEnded(router);
+      const press = () => userEvent.click(page.getByRole("button", { name: write, exact: true }));
+      const sent = api.server.requests.length;
+      const signIn = banner().getByRole("link", { name: "sign in" });
 
-    // The first press has moved focus to the link; the second finds it there.
-    await userEvent.click(page.getByRole("button", { name: "Save only" }));
-    await expect.element(signIn).toHaveFocus();
+      // The first press has moved focus to the link; the second finds it there.
+      await press();
+      await expect.element(signIn).toHaveFocus();
 
-    // When
-    await userEvent.click(page.getByRole("button", { name: "Save only" }));
+      // When
+      await press();
 
-    // Then
-    await expect.element(signIn).toHaveFocus();
-    // Its ring answers the press, also after a click.
-    expect(signIn.element().matches(":focus-visible")).toBe(true);
-    expect(page.getByRole("dialog", { name: /\?$/u }).query()).toBeNull();
-    await expect
-      .element(signIn)
-      .toHaveAccessibleDescription(/^You're signed out, so changes here can't be saved\./u);
-    expect(api.server.requests).toHaveLength(sent);
-  });
+      // Then
+      await expect.element(signIn).toHaveFocus();
+      // Its ring answers the press, also after a click.
+      expect(signIn.element().matches(":focus-visible")).toBe(true);
+      expect(page.getByRole("dialog", { name: /\?$/u }).query()).toBeNull();
+      await expect
+        .element(signIn)
+        .toHaveAccessibleDescription(/^You're signed out, so changes here can't be saved\./u);
+      expect(api.server.requests).toHaveLength(sent);
+    },
+  );
 
   it("closes the question for a password when it is found out meanwhile, and gives focus back", async () => {
     // Given
@@ -767,28 +777,6 @@ describe("an ended session", () => {
   });
 
   it.each([
-    {
-      write: "Deactivate",
-      address: "/settings/members",
-      options: { session: adminSession },
-      press: async () => {
-        await userEvent.click(page.getByRole("button", { name: "Deactivate" }));
-        await userEvent.click(
-          page.getByRole("alertdialog").getByRole("button", { name: "Deactivate member" }),
-        );
-      },
-    },
-    {
-      write: "Open registration",
-      address: "/settings/registration",
-      options: { session: adminSession },
-      press: async () => {
-        await userEvent.click(page.getByRole("button", { name: "Open registration" }));
-        await userEvent.click(
-          page.getByRole("alertdialog").getByRole("button", { name: "Open registration" }),
-        );
-      },
-    },
     {
       write: "Send verification link",
       address: "/settings/security",
@@ -1233,6 +1221,8 @@ describe("an ended session", () => {
       if (menu) await userEvent.click(page.getByRole("button", { name: menu }));
       const button = page.getByRole("button", { name: signOut, exact: true });
       await expect.element(button).toBeEnabled();
+      // A read still on its way would notice the end by itself.
+      await expect.poll(() => router.options.context.queryClient.isFetching()).toBe(0);
       api.signedOut = true;
 
       // When the member signs out.

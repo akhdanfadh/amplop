@@ -5,7 +5,7 @@ import { render } from "vitest-browser-react";
 import type { ConversationRow, ListedAccount, PlaceCount } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
 import { conversation, listedAccount, mailApi, type MailApi } from "@/test/mail-api";
-import { unreadMs } from "@/components/ui/alert-dialog";
+import { unseenMs } from "@/components/hold-until-seen";
 import { fakeClock, seconds } from "@/test/clock";
 import { holdClosing } from "@/test/hold-closing";
 import { copyThatUpdates, noCopy, problem } from "@/test/server";
@@ -417,7 +417,7 @@ describe("a sidebar label's Delete", () => {
     });
     await labelAction("Hiring", "Delete label…");
     const dialog = page.getByRole("alertdialog", { name: "Delete Hiring?" });
-    await clock.advance(unreadMs);
+    await clock.advance(unseenMs);
     await userEvent.click(dialog.getByRole("button", { name: "Delete Hiring" }));
     await seconds(clock, 4);
     await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));

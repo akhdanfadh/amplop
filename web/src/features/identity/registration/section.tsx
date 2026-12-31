@@ -3,16 +3,18 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { CircleAlertIcon, DoorClosedIcon, DoorOpenIcon } from "lucide-react";
 import { failureMessage, writeFailure } from "@/api/problem";
+import type { ApiError } from "@/api/transport";
 import {
   getGetRegistrationSettingsQueryKey,
   useSaveRegistrationSettings,
 } from "@/api/generated/amplop";
 import { useLiveSession } from "@/api/session";
-import type { RegistrationSettings } from "@/api/generated/model";
+import type { RegistrationSettings, ResponseRegistrationSettings } from "@/api/generated/model";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { StatusBadge } from "@/components/status-badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { SettingsSection } from "@/components/settings-page";
+import { PasswordDialog } from "@/features/identity/password-proof/dialog";
 
 /**
  * RegistrationAction is a change an administrator can ask of registration,
@@ -52,9 +54,11 @@ type Words = {
 
 /**
  * How the page names each action. Every action the contract lists has its
- * words, so a new one fails the build until the page can offer it.
+ * words, so a new one fails the build until the page can offer it. Opening
+ * asks for the account's password, and reason ends the sentence its dialog
+ * writes under the field's name (PasswordQuestion).
  */
-const actionWords: Record<RegistrationAction, Words> = {
+const actionWords: Record<RegistrationAction, Words> & { open: { reason: string } } = {
   open: {
     action: "Open registration",
     verb: "open",
@@ -62,6 +66,7 @@ const actionWords: Record<RegistrationAction, Words> = {
     title: "Open registration?",
     description:
       "Anyone who can reach this amplop can create a member account. Each member adds storage and sync work to this server.",
+    reason: "this lets new people in",
     done: "opened",
   },
   close: {
@@ -97,10 +102,14 @@ const maintenanceStatuses: Partial<Record<RegistrationSettings["status"], string
 };
 
 /**
- * What an action means during maintenance, where it differs.
+ * What the dialog that opens registration says during maintenance, when nobody
+ * can create an account: both halves, so that neither promises more than the
+ * other. Closing says the same in both states.
  */
-const maintenanceDescriptions: Partial<Record<RegistrationAction, string>> = {
-  open: "Once maintenance ends, anyone who can reach this amplop can create a member account. Each member adds storage and sync work to this server.",
+const maintenanceOpening = {
+  description:
+    "Once maintenance ends, anyone who can reach this amplop can create a member account. Each member adds storage and sync work to this server.",
+  reason: "this lets new people in once maintenance ends",
 };
 
 /**
@@ -115,47 +124,60 @@ const badgeText: Record<RegistrationSettings["status"], string> = {
 /**
  * RegistrationSection says whether visitors can create accounts and offers
  * the one change that fits: Open, or Close, each confirmed and held in a
- * dialog until the server answers. settings is the last read; the server's
- * allowedActions decides what is offered, and systemEmailTested explains a
- * missing Open with a way to System email.
+ * dialog until the server answers; Open's dialog asks for the account's
+ * password. settings is the last read; the server's allowedActions decides
+ * what is offered, and systemEmailTested explains a missing Open with a way
+ * to System email. email is the signed-in account's address.
  */
 export function RegistrationSection({
   settings,
+  email,
 }: {
   settings: RegistrationSettings;
+  email: string;
 }): ReactElement {
   const client = useQueryClient();
   const actionsRef = useRef<HTMLDivElement>(null);
   const [asked, setAsked] = useState<RegistrationAction>();
-  const save = useSaveRegistrationSettings({
+  const writeOptions = {
     mutation: {
       // A read that started before the save could land after it and show the
       // old status.
       onMutate: () =>
         client.cancelQueries({ queryKey: getGetRegistrationSettingsQueryKey(), exact: true }),
-      onSuccess: (result) => client.setQueryData(getGetRegistrationSettingsQueryKey(), result),
+      onSuccess: (result: ResponseRegistrationSettings) =>
+        client.setQueryData(getGetRegistrationSettingsQueryKey(), result),
       // Every outcome, a lost answer included, is settled by the server's
       // settings; a refusal also means this page was out of date, e.g.
       // system email changed in another tab.
       onSettled: () =>
         void client.invalidateQueries({ queryKey: getGetRegistrationSettingsQueryKey() }),
     },
+  };
+  // One write for each dialog: the password dialog resets its own once it has
+  // faded, which would drop a close that runs by then.
+  const opening = useSaveRegistrationSettings({
+    // It holds the password it sent, which must not outlive the dialog.
+    mutation: { ...writeOptions.mutation, gcTime: 0 },
   });
+  const closing = useSaveRegistrationSettings(writeOptions);
   const underMaintenance = useLiveSession()?.underMaintenance ?? false;
+  const openingWords = underMaintenance ? maintenanceOpening : actionWords.open;
   const action = offeredAction(settings);
   const blocked = settings.status === "closed" && !action && !settings.systemEmailTested;
   const linkShown = blocked || settings.status === "paused";
 
-  // choose opens the dialog that confirms next.
+  // choose opens the dialog that asks about next. The password dialog resets
+  // its own write.
   function choose(next: RegistrationAction): void {
-    save.reset();
+    closing.reset();
     setAsked(next);
   }
 
-  // confirm saves next, the change the dialog asks about.
-  function confirm(next: RegistrationAction): void {
-    if (save.isPending) return;
-    save.mutate({ data: { open: next === "open" } }, { onSuccess: () => setAsked(undefined) });
+  // confirm closes registration, once its dialog's button is pressed.
+  function confirm(): void {
+    if (closing.isPending) return;
+    closing.mutate({ data: { open: false } }, { onSuccess: () => setAsked(undefined) });
   }
 
   return (
@@ -203,27 +225,51 @@ export function RegistrationSection({
       )}
       <ConfirmDialog
         question={
-          asked && {
-            ...actionWords[asked],
-            description:
-              (underMaintenance ? maintenanceDescriptions[asked] : undefined) ??
-              actionWords[asked].description,
-            tone: asked === "close" ? "destructive" : "default",
-            failure: writeFailure(save.error, (err) =>
-              failureMessage(
-                err,
-                // Repeating an action changes nothing the second time.
-                `Registration might not have been ${actionWords[asked].done}. Try again.`,
-                `Couldn't ${actionWords[asked].verb} registration.`,
-              ),
-            ),
-            onConfirm: () => confirm(asked),
-          }
+          asked === "close"
+            ? {
+                ...actionWords.close,
+                tone: "destructive",
+                failure: writeFailure(closing.error, (err) => failureOf(err, "close")),
+                onConfirm: confirm,
+              }
+            : undefined
         }
-        pending={save.isPending}
+        pending={closing.isPending}
+        onClose={() => setAsked(undefined)}
+      />
+      <PasswordDialog
+        question={
+          asked === "open"
+            ? {
+                title: actionWords.open.title,
+                label: actionWords.open.title,
+                text: openingWords.description,
+                reason: openingWords.reason,
+                button: actionWords.open.action,
+                working: actionWords.open.working,
+                message: (err) => failureOf(err, "open"),
+                variables: (currentPassword) => ({ data: { open: true, currentPassword } }),
+                onDone: () => setAsked(undefined),
+              }
+            : undefined
+        }
+        email={email}
+        mutation={opening}
         onClose={() => setAsked(undefined)}
       />
     </SettingsSection>
+  );
+}
+
+/**
+ * failureOf words why asked failed with err.
+ */
+function failureOf(err: ApiError, asked: RegistrationAction): string {
+  return failureMessage(
+    err,
+    // Repeating an action changes nothing the second time.
+    `Registration might not have been ${actionWords[asked].done}. Try again.`,
+    `Couldn't ${actionWords[asked].verb} registration.`,
   );
 }
 

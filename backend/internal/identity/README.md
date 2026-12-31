@@ -70,16 +70,16 @@ Each takes its locks in the order the package comment of `internal/infra/postgre
 
 ## Decisions across features
 
-**A signed-in operation that lets someone in who could not get in before asks for the account's password.**
+**A signed-in operation that lets someone in who could not get in before, or takes away the access of someone else who has it, asks for the account's password.**
+"Someone else" is another person than the one whose account asks, and "access" is signing in and using the account: ending a session alone takes none, and who has no account has none to lose.
 The password is in the same request, as `currentPassword`, and the handler checks it first, with `verifyPasswordProof`; a wrong one counts as a wrong sign-in.
 `TestPasswordProof` makes every administrator's operation that writes say whether it asks.
 Whoever has only a session, e.g. at an unlocked computer, must then also know the password ([OWASP, "Require Re-authentication for Sensitive Features"](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html#require-re-authentication-for-sensitive-features)).
-An operation that keeps people out asks nothing.
+Closing registration asks nothing: nobody who has an account loses access.
 Neither does the test message of system email, though a passed test ends a pause of registration: it brings back only what an administrator opened.
 The password is enough also with two-factor authentication: the session already proved the code ([NIST SP 800-63B-4, "Reauthentication"](https://pages.nist.gov/800-63-4/sp800-63b.html#aal2reauth), which assumes shorter sessions).
 Two-factor setup asks the same way before it shows a secret.
 Not built: one prompt that opens such operations for some minutes, since whoever is at the browser meanwhile passes too.
-Reactivating a member and opening registration do not ask yet ([#354](https://github.com/akhdanfadh/amplop/issues/354)).
 
 **A member's ID is made from a number only at the edges.**
 A feature takes a member as a `memberid.ID` and never makes one, so only the members handlers, which administrators alone reach, can act for a member a request names.

@@ -2,7 +2,6 @@ package apitests
 
 import (
 	"net/http"
-	"strconv"
 	"testing"
 	"time"
 
@@ -134,9 +133,7 @@ func TestCopyCrash(t *testing.T) {
 	holder := takeLocks(t, deployment, "SELECT id FROM users WHERE id = $1 FOR UPDATE", member)
 	// The crash cuts the request's query, so an answer, if one comes, is a
 	// 500.
-	request, err := http.NewRequest(http.MethodPost, api.URL.JoinPath("/api/v0/members", strconv.FormatInt(member, 10), "deactivate").String(), nil)
-	require.NoError(t, err)
-	request = servertest.ExpectStatus(request, http.StatusInternalServerError)
+	request := servertest.ExpectStatus(changeRequest(t, api, member, "deactivate"), http.StatusInternalServerError)
 	answered := make(chan error, 1)
 	go func() {
 		resp, err := admin.Do(request)

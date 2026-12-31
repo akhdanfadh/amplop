@@ -220,7 +220,7 @@ func fillUsers(dbURL string, logs io.Writer, u *users) (err error) {
 	// Register the member while registration is open, then close it, as
 	// it starts.
 	open := func(open bool) error {
-		return call(admin, http.MethodPut, "/api/v0/registration/settings", map[string]bool{"open": open}, nil, http.StatusOK)
+		return call(admin, http.MethodPut, "/api/v0/registration/settings", map[string]any{"open": open, "currentPassword": AdminPassword}, nil, http.StatusOK)
 	}
 	if err := open(true); err != nil {
 		return err
