@@ -39,9 +39,11 @@ type Words = {
 
 /**
  * How the page names each action. Every action the contract lists has its
- * words, so a new one fails the build until the page can offer it.
+ * words, so a new one fails the build until the page can offer it. A
+ * reactivation asks for the account's password, and reason ends the sentence
+ * its dialog writes under the field's name (PasswordQuestion).
  */
-export const actionWords: Record<MemberAction, Words> = {
+export const actionWords: Record<MemberAction, Words> & { reactivate: { reason: string } } = {
   deactivate: {
     action: "Deactivate",
     confirm: "Deactivate member",
@@ -59,26 +61,31 @@ export const actionWords: Record<MemberAction, Words> = {
     done: "reactivated",
     consequence:
       "They will be able to sign in as before, and their connected accounts will sync again. Messages that failed while they were deactivated stay unsent until they send them again.",
+    reason: "this lets them back in",
   },
 };
 
 /**
- * What an action means during maintenance, where it differs.
+ * What a reactivation's dialog says during maintenance, when nobody but an
+ * administrator can sign in: both halves, so that neither promises more than
+ * the other.
  */
-const maintenanceConsequences: Partial<Record<MemberAction, string>> = {
-  reactivate:
+const maintenanceReactivation = {
+  consequence:
     "Their connected accounts will sync again now, and they will be able to sign in as before once maintenance ends. Messages that failed while they were deactivated stay unsent until they send them again.",
+  reason: "this lets them back in once maintenance ends",
 };
 
 /**
- * actionConsequence says what action means for the member, underMaintenance
- * saying whether amplop is under maintenance.
+ * reactivationWords says what a reactivation means for the member and why it
+ * asks for the password, underMaintenance saying whether amplop is under
+ * maintenance. A deactivation says the same in both states.
  */
-export function actionConsequence(action: MemberAction, underMaintenance: boolean): string {
-  return (
-    (underMaintenance ? maintenanceConsequences[action] : undefined) ??
-    actionWords[action].consequence
-  );
+export function reactivationWords(underMaintenance: boolean): {
+  consequence: string;
+  reason: string;
+} {
+  return underMaintenance ? maintenanceReactivation : actionWords.reactivate;
 }
 
 /**

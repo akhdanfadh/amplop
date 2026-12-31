@@ -2361,17 +2361,18 @@ export const getReactivateMemberUrl = (id: number,) => {
 }
 
 /**
- * Lets a deactivated member sign in again with their existing password and authenticator. Reactivating an active member changes nothing. The change is recorded in the audit log.
+ * Checks the signed-in account's password, then lets a deactivated member sign in again with their existing password and authenticator. Reactivating an active member changes nothing, and still checks it. The change is recorded in the audit log. Wrong passwords count toward the sign-in limits.
  * @summary Reactivate Member
  */
-export const reactivateMember = async (id: number, options?: Parameters<typeof transport>[1]): Promise<ResponseChangedMember> => {
+export const reactivateMember = async (id: number,
+    passwordProof: PasswordProof, options?: Parameters<typeof transport>[1]): Promise<ResponseChangedMember> => {
 
   return transport<ResponseChangedMember>(getReactivateMemberUrl(id),
   {
     ...options,
-    method: 'POST'
-
-    ,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(passwordProof),
     schema: ResponseChangedMember
   }
 );}
@@ -2382,7 +2383,7 @@ export const reactivateMember = async (id: number, options?: Parameters<typeof t
 
 export const getReactivateMemberMutationKey = () => ['reactivateMember'] as const;
 
-export const getReactivateMemberMutationOptions = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>,
+export const getReactivateMemberMutationOptions = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reactivateMember>>, TError,ReactivateMemberMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
 ): UseMutationOptions<Awaited<ReturnType<typeof reactivateMember>>, TError,ReactivateMemberMutationVariables, TContext> => {
 
@@ -2397,9 +2398,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
       const mutationFn: MutationFunction<Awaited<ReturnType<typeof reactivateMember>>, ReactivateMemberMutationVariables> = (props) => {
-          const {id} = props ?? {};
+          const {id,data} = props ?? {};
 
-          return  reactivateMember(id,requestOptions)
+          return  reactivateMember(id,data,requestOptions)
         }
 
 
@@ -2410,15 +2411,15 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  customOptions}
 
     export type ReactivateMemberMutationResult = NonNullable<Awaited<ReturnType<typeof reactivateMember>>>
-
-    export type ReactivateMemberMutationError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>
-    export type ReactivateMemberMutationVariables = {id: number}
+    export type ReactivateMemberMutationBody = PasswordProof
+    export type ReactivateMemberMutationError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>
+    export type ReactivateMemberMutationVariables = {id: number;data: PasswordProof}
 
     /**
- * Lets a deactivated member sign in again with their existing password and authenticator. Reactivating an active member changes nothing. The change is recorded in the audit log.
+ * Checks the signed-in account's password, then lets a deactivated member sign in again with their existing password and authenticator. Reactivating an active member changes nothing, and still checks it. The change is recorded in the audit log. Wrong passwords count toward the sign-in limits.
  * @summary Reactivate Member
  */
-export const useReactivateMember = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>,
+export const useReactivateMember = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof reactivateMember>>, TError,ReactivateMemberMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof reactivateMember>>,

@@ -491,9 +491,6 @@ func TestSystemEmailSaveRejected(t *testing.T) {
 // the change is shown, and it is not audited and emails nobody.
 func TestSystemEmailSavePassword(t *testing.T) {
 	t.Parallel()
-	const missing = `{"type":"/api/v0/problems/validation-error","status":422,"title":"Invalid request","detail":"Correct the rejected request inputs.",
-		"errors":[{"location":"body.currentPassword","message":"This field is required."}]}`
-	const throttled = `{"type":"/api/v0/problems/sign-in-throttled","status":429,"title":"Too many attempts","detail":"Too many failed attempts."}`
 	valid := noMailServer()
 	valid["fromName"] = "amplop team"
 	// A setting the service refuses, and the contract's schema lets through.
@@ -511,11 +508,11 @@ func TestSystemEmailSavePassword(t *testing.T) {
 	}{
 		{"right: saved", valid, servertest.AdminPassword, 0, ""},
 		{"wrong: refused", valid, "a wrong password", 0, wrongPasswordProblem},
-		{"left out: refused", valid, nil, 0, missing},
+		{"left out: refused", valid, nil, 0, missingPasswordProblem},
 		{"empty: refused", valid, "", 0, wrongPasswordProblem},
-		{"right, after too many failures: refused", valid, servertest.AdminPassword, pairFailures, throttled},
+		{"right, after too many failures: refused", valid, servertest.AdminPassword, pairFailures, passwordThrottledProblem},
 		{"wrong, with an unfit setting: the password is refused", unfit, "a wrong password", 0, wrongPasswordProblem},
-		{"left out, with an unfit setting: the password is refused", unfit, nil, 0, missing},
+		{"left out, with an unfit setting: the password is refused", unfit, nil, 0, missingPasswordProblem},
 		{"empty, with an unfit setting: the password is refused", unfit, "", 0, wrongPasswordProblem},
 	} {
 		t.Run(c.name, func(t *testing.T) {

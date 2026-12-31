@@ -86,6 +86,7 @@ export * from './placeCount.zod';
 export * from './places.zod';
 export * from './problem.zod';
 export * from './problemType.zod';
+export * from './reactivateMemberBody.zod';
 export * from './readyStatus.zod';
 export * from './redeemEmailVerificationBody.zod';
 export * from './redeemPasswordResetLinkBody.zod';

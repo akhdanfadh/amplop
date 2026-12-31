@@ -13,12 +13,15 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Address } from "@/components/address";
 import { textLinkClass } from "@/components/link-style";
 import { SettingsList } from "@/components/settings-list";
+import { PasswordDialog } from "@/features/identity/password-proof/dialog";
+import type { ApiError } from "@/api/transport";
 import { MemberRow } from "./row";
-import { actionConsequence, actionWords, type MemberAction } from "./text";
+import { actionWords, reactivationWords, type MemberAction } from "./text";
 
 /**
  * MemberList lists every account and deactivates or reactivates members,
- * each change confirmed and held in a dialog until the server answers.
+ * each change confirmed and held in a dialog until the server answers; a
+ * reactivation's dialog asks for the account's password.
  * yourEmail is the signed-in account's address, marked You. Under a list of
  * one, a line leads to Registration.
  *
@@ -36,6 +39,8 @@ export function MemberList({
   const [asked, setAsked] = useState<{ action: MemberAction; member: Member }>();
   const writeOptions = {
     mutation: {
+      // A reactivation holds the password it sent, which must not outlive its
+      // dialog.
       gcTime: 0,
       // A list read that started before the write could land after it.
       onMutate: () => client.cancelQueries({ queryKey: getListMembersQueryKey(), exact: true }),
@@ -46,20 +51,21 @@ export function MemberList({
   };
   const deactivate = useDeactivateMember(writeOptions);
   const reactivate = useReactivateMember(writeOptions);
-  const write = asked?.action === "reactivate" ? reactivate : deactivate;
-  const words = asked && actionWords[asked.action];
+  const deactivating = asked?.action === "deactivate" ? asked.member : undefined;
+  const reactivating = asked?.action === "reactivate" ? asked.member : undefined;
+  const reactivation = reactivationWords(underMaintenance);
 
-  // choose opens the dialog that confirms action for member.
+  // choose opens the dialog that asks about action for member. The password
+  // dialog resets its own write.
   function choose(action: MemberAction, member: Member): void {
     deactivate.reset();
-    reactivate.reset();
     setAsked({ action, member });
   }
 
-  // confirm sends the change the dialog asks about, to member.
+  // confirm sends the deactivation the dialog asks about, of member.
   function confirm(member: Member): void {
-    if (write.isPending) return;
-    write.mutate({ id: member.id }, { onSuccess: () => setAsked(undefined) });
+    if (deactivate.isPending) return;
+    deactivate.mutate({ id: member.id }, { onSuccess: () => setAsked(undefined) });
   }
 
   // showChanged puts the member from result into the cached list, so its
@@ -102,31 +108,60 @@ export function MemberList({
       )}
       <ConfirmDialog
         question={
-          asked &&
-          words && {
+          deactivating && {
             title: (
               <>
-                {words.action} <Address email={asked.member.email} after="?" />
+                {actionWords.deactivate.action} <Address email={deactivating.email} after="?" />
               </>
             ),
-            description: actionConsequence(asked.action, underMaintenance),
-            action: words.confirm,
-            working: words.working,
-            tone: asked.action === "deactivate" ? "destructive" : "default",
-            failure: writeFailure(write.error, (err) =>
-              failureMessage(
-                err,
-                // Repeating an action changes nothing the second time.
-                `${asked.member.email} might not have been ${words.done}. Try again.`,
-                `Couldn't ${words.verb} ${asked.member.email}.`,
-              ),
+            description: actionWords.deactivate.consequence,
+            action: actionWords.deactivate.confirm,
+            working: actionWords.deactivate.working,
+            tone: "destructive",
+            failure: writeFailure(deactivate.error, (err) =>
+              failureOf(err, "deactivate", deactivating),
             ),
-            onConfirm: () => confirm(asked.member),
+            onConfirm: () => confirm(deactivating),
           }
         }
-        pending={write.isPending}
+        pending={deactivate.isPending}
+        onClose={() => setAsked(undefined)}
+      />
+      <PasswordDialog
+        question={
+          reactivating && {
+            title: (
+              <>
+                {actionWords.reactivate.action} <Address email={reactivating.email} after="?" />
+              </>
+            ),
+            label: `${actionWords.reactivate.action} ${reactivating.email}?`,
+            text: reactivation.consequence,
+            reason: reactivation.reason,
+            button: actionWords.reactivate.confirm,
+            working: actionWords.reactivate.working,
+            message: (err) => failureOf(err, "reactivate", reactivating),
+            variables: (currentPassword) => ({ id: reactivating.id, data: { currentPassword } }),
+            onDone: () => setAsked(undefined),
+          }
+        }
+        email={yourEmail}
+        mutation={reactivate}
         onClose={() => setAsked(undefined)}
       />
     </>
+  );
+}
+
+/**
+ * failureOf words why action on member failed with err.
+ */
+function failureOf(err: ApiError, action: MemberAction, member: Member): string {
+  const words = actionWords[action];
+  return failureMessage(
+    err,
+    // Repeating an action changes nothing the second time.
+    `${member.email} might not have been ${words.done}. Try again.`,
+    `Couldn't ${words.verb} ${member.email}.`,
   );
 }

@@ -11,9 +11,9 @@ import {
 } from "@/api/generated/amplop";
 import type {
   ConversationRow,
-  ListedMembers,
   ListedSession,
   ListedSessions,
+  Member,
   RegistrationSettings,
   TotpEnrollment,
   TotpStatus,
@@ -109,21 +109,17 @@ const enrollment: TotpEnrollment = {
 };
 
 /**
- * The members of this amplop, one beside the administrator who looks.
+ * The one member of this amplop beside the administrator who looks.
  */
-const members: ListedMembers = {
-  members: [
-    {
-      id: 2,
-      email: "bo@example.com",
-      role: "member",
-      joinedAt: "2026-03-01T09:00:00Z",
-      emailVerified: true,
-      totpEnabled: false,
-      deactivatedAt: null,
-      allowedActions: ["deactivate", "reactivate"],
-    },
-  ],
+const bo: Member = {
+  id: 2,
+  email: "bo@example.com",
+  role: "member",
+  joinedAt: "2026-03-01T09:00:00Z",
+  emailVerified: true,
+  totpEnabled: false,
+  deactivatedAt: null,
+  allowedActions: ["deactivate", "reactivate"],
 };
 
 const registration: RegistrationSettings = {
@@ -149,7 +145,7 @@ async function open(
   api.server.on("GET", "/api/v0/totp", () => data(twoFactor));
   api.server.on("POST", "/api/v0/totp/backup-codes", () => data(newCodes));
   api.server.on("GET", "/api/v0/sessions", () => data(browsers));
-  api.server.on("GET", "/api/v0/members", () => data(members));
+  api.server.on("GET", "/api/v0/members", () => data({ members: [bo] }));
   api.server.on("GET", "/api/v0/registration/settings", () => data(registration));
   // The one message of row, from Bo, for the reply to answer.
   api.messages[row.id] = [message(row)];
@@ -697,33 +693,45 @@ describe("an ended session", () => {
     },
   );
 
-  it("answers a save of system email on a kept page with the banner's link, and asks for no password", async () => {
-    // Given changed settings on a page kept signed out.
-    const router = await openWithUnsent({ session: adminSession });
-    await userEvent.click(page.getByRole("button", { name: "Minimise" }));
-    await router.navigate({ to: "/settings/system-email" });
-    await changeSystemEmail();
-    await findSessionEnded(router);
-    const sent = api.server.requests.length;
-    const signIn = banner().getByRole("link", { name: "sign in" });
+  it.each([
+    { write: "Save only", address: "/settings/system-email", before: changeSystemEmail },
+    {
+      write: "Reactivate",
+      address: "/settings/members",
+      members: [{ ...bo, deactivatedAt: "2026-11-02T09:30:00Z" }],
+    },
+  ])(
+    "answers $write on a kept page with the banner's link, and asks for no password",
+    async ({ write, address, members = [bo], before }) => {
+      // Given a page kept signed out, for "Save only" with changed settings.
+      const router = await openWithUnsent({ session: adminSession });
+      api.server.on("GET", "/api/v0/members", () => data({ members }));
+      await userEvent.click(page.getByRole("button", { name: "Minimise" }));
+      await router.navigate({ href: address });
+      await before?.();
+      await findSessionEnded(router);
+      const press = () => userEvent.click(page.getByRole("button", { name: write, exact: true }));
+      const sent = api.server.requests.length;
+      const signIn = banner().getByRole("link", { name: "sign in" });
 
-    // The first press has moved focus to the link; the second finds it there.
-    await userEvent.click(page.getByRole("button", { name: "Save only" }));
-    await expect.element(signIn).toHaveFocus();
+      // The first press has moved focus to the link; the second finds it there.
+      await press();
+      await expect.element(signIn).toHaveFocus();
 
-    // When
-    await userEvent.click(page.getByRole("button", { name: "Save only" }));
+      // When
+      await press();
 
-    // Then
-    await expect.element(signIn).toHaveFocus();
-    // Its ring answers the press, also after a click.
-    expect(signIn.element().matches(":focus-visible")).toBe(true);
-    expect(page.getByRole("dialog", { name: /\?$/u }).query()).toBeNull();
-    await expect
-      .element(signIn)
-      .toHaveAccessibleDescription(/^You're signed out, so changes here can't be saved\./u);
-    expect(api.server.requests).toHaveLength(sent);
-  });
+      // Then
+      await expect.element(signIn).toHaveFocus();
+      // Its ring answers the press, also after a click.
+      expect(signIn.element().matches(":focus-visible")).toBe(true);
+      expect(page.getByRole("dialog", { name: /\?$/u }).query()).toBeNull();
+      await expect
+        .element(signIn)
+        .toHaveAccessibleDescription(/^You're signed out, so changes here can't be saved\./u);
+      expect(api.server.requests).toHaveLength(sent);
+    },
+  );
 
   it("closes the question for a password when it is found out meanwhile, and gives focus back", async () => {
     // Given

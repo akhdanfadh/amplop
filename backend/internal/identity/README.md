@@ -79,7 +79,7 @@ Neither does the test message of system email, though a passed test ends a pause
 The password is enough also with two-factor authentication: the session already proved the code ([NIST SP 800-63B-4, "Reauthentication"](https://pages.nist.gov/800-63-4/sp800-63b.html#aal2reauth), which assumes shorter sessions).
 Two-factor setup asks the same way before it shows a secret.
 Not built: one prompt that opens such operations for some minutes, since whoever is at the browser meanwhile passes too.
-Reactivating a member and opening registration do not ask yet ([#354](https://github.com/akhdanfadh/amplop/issues/354)).
+Opening registration does not ask yet ([#354](https://github.com/akhdanfadh/amplop/issues/354)).
 
 **A member's ID is made from a number only at the edges.**
 A feature takes a member as a `memberid.ID` and never makes one, so only the members handlers, which administrators alone reach, can act for a member a request names.

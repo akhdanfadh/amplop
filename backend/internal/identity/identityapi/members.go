@@ -3,7 +3,9 @@ package identityapi
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"time"
 
@@ -11,6 +13,7 @@ import (
 
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/members"
+	"amplop/internal/identity/session"
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/memberid"
 )
@@ -23,11 +26,12 @@ const (
 )
 
 type membersHandler struct {
-	service *members.Service
+	sessions *session.Service
+	service  *members.Service
 }
 
-func registerMembers(api *httpapi.API, service *members.Service) {
-	handler := membersHandler{service: service}
+func registerMembers(api *httpapi.API, sessions *session.Service, service *members.Service) {
+	handler := membersHandler{sessions: sessions, service: service}
 
 	registerListMembers(api, handler)
 	registerDeactivateMember(api, handler)
@@ -46,7 +50,7 @@ type member struct {
 	DeactivatedAt *time.Time   `json:"deactivatedAt" nullable:"true" doc:"When the account was deactivated; null while it is active."`
 	// Listed here, so every client offers only what the service accepts
 	// instead of restating its rule (AGENTS.md, "API contract").
-	AllowedActions []string `json:"allowedActions" nullable:"false" doc:"What an administrator can ask of this account now: deactivate (Deactivate Member) and reactivate (Reactivate Member). Empty for an administrator's account, which can't be deactivated or reactivated. An action that would change nothing, e.g. deactivating an account already deactivated, is listed and succeeds without a change. A listed action can still be refused when the account changed since this read. Clients ignore values they don't know."`
+	AllowedActions []string `json:"allowedActions" nullable:"false" doc:"What an administrator can ask of this account now: deactivate (Deactivate Member) and reactivate (Reactivate Member). Empty for an administrator's account, which can't be deactivated or reactivated. An action that would change nothing, e.g. deactivating an account already deactivated, is listed and succeeds without a change; one that asks for the password checks it then too. A listed action can still be refused when the account changed since this read. Clients ignore values they don't know."`
 }
 
 // TransformSchema lists allowedActions' values from [members.Actions].
@@ -86,13 +90,33 @@ type memberChangeInput struct {
 	ID int64 `path:"id" minimum:"1" doc:"Member ID from the member list."`
 }
 
+// MemberChangeInput names memberChangeInput for embedding.
+//
+// NOTE: Huma leaves out the parameters of an embedded struct whose field
+// name is unexported; embedding this alias gives the field an exported name.
+type MemberChangeInput = memberChangeInput
+
+// reactivateMemberInput names the member to reactivate and carries the
+// account's current password, with the client address the password check
+// counts attempts by.
+type reactivateMemberInput struct {
+	MemberChangeInput
+	addr netip.Addr
+	Body passwordProof
+}
+
+// Resolve fills the client address for throttling.
+func (in *reactivateMemberInput) Resolve(ctx huma.Context) []error {
+	return httpapi.ClientAddr(ctx, &in.addr)
+}
+
 // changedMember is the member as a deactivation or reactivation saved it.
 type changedMember struct {
 	Member member `json:"member"`
 }
 
-// memberChangeResponses returns the responses deactivation and reactivation
-// document beyond success.
+// memberChangeResponses returns the responses deactivation documents beyond
+// success, which reactivation adds its password's to.
 func memberChangeResponses(api *httpapi.API) map[string]*huma.Response {
 	responses := api.ProblemResponses(http.StatusNotFound, http.StatusConflict, http.StatusUnprocessableEntity)
 
@@ -183,15 +207,31 @@ func registerReactivateMember(api *httpapi.API, handler membersHandler) {
 		Path:        membersPath + "/{id}/reactivate",
 		Summary:     "Reactivate Member",
 		Tags:        []string{tagMembers},
-		Description: "Lets a deactivated member sign in again with their existing password and authenticator. " +
-			"Reactivating an active member changes nothing. The change is recorded in the audit log.",
-		Responses: memberChangeResponses(api),
+		Description: "Checks the signed-in account's password, then lets a deactivated member sign in again with their existing password and authenticator. " +
+			"Reactivating an active member changes nothing, and still checks it. The change is recorded in the audit log. " +
+			"Wrong passwords count toward the sign-in limits.",
+		Responses: reactivateMemberResponses(api),
 	}, handler.handleReactivateMember)
 }
 
-func (h membersHandler) handleReactivateMember(ctx context.Context, in *memberChangeInput) (*httpapi.Output[changedMember], error) {
+// reactivateMemberResponses returns the responses reactivation documents
+// beyond success.
+func reactivateMemberResponses(api *httpapi.API) map[string]*huma.Response {
+	responses := memberChangeResponses(api)
+	maps.Copy(responses, api.ProblemResponses(http.StatusTooManyRequests))
+	invalid := responses[strconv.Itoa(http.StatusUnprocessableEntity)]
+	invalid.Description = "The ID is not a positive whole number, or the signed-in account's password is missing or wrong."
+	passwordProofResponses(responses)
+	return responses
+}
+
+func (h membersHandler) handleReactivateMember(ctx context.Context, in *reactivateMemberInput) (*httpapi.Output[changedMember], error) {
 	// The actor is the checked session's account, never a request value.
 	actor := currentFrom(ctx).Identity.User
+	// Reactivating lets someone in, so a session alone must not do it.
+	if err := verifyPasswordProof(ctx, h.sessions, in.Body.CurrentPassword.Text, in.addr); err != nil {
+		return nil, err
+	}
 	changed, err := h.service.Reactivate(ctx, actor.ID, memberid.From(in.ID))
 	if err != nil {
 		return nil, memberChangeProblem(err)

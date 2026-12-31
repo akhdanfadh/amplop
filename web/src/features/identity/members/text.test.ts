@@ -1,31 +1,26 @@
 import { describe, expect, it } from "vite-plus/test";
-import { actionConsequence } from "./text";
+import { reactivationWords } from "./text";
 
-describe("actionConsequence", () => {
+describe("reactivationWords", () => {
   it.each([
     {
       name: "a reactivated member can sign in at once without maintenance",
-      action: "reactivate",
       underMaintenance: false,
-      says: /^They will be able to sign in as before, and /,
+      consequence: /^They will be able to sign in as before, and /,
+      reason: "this lets them back in",
     },
     {
       name: "a reactivated member waits for the end of maintenance to sign in",
-      action: "reactivate",
       underMaintenance: true,
-      says: /they will be able to sign in as before once maintenance ends\./,
+      consequence: /they will be able to sign in as before once maintenance ends\./,
+      reason: "this lets them back in once maintenance ends",
     },
-    {
-      name: "a deactivated member is signed out, also during maintenance",
-      action: "deactivate",
-      underMaintenance: true,
-      says: /^They will be signed out of every browser/,
-    },
-  ] as const)("$name", ({ action, underMaintenance, says }) => {
+  ])("$name", ({ underMaintenance, consequence, reason }) => {
     // When
-    const said = actionConsequence(action, underMaintenance);
+    const said = reactivationWords(underMaintenance);
 
     // Then
-    expect(said).toMatch(says);
+    expect(said.consequence).toMatch(consequence);
+    expect(said.reason).toBe(reason);
   });
 });

@@ -56,7 +56,7 @@ func Register(api *httpapi.API, setups *setup.Service, sessions *session.Service
 	registerTOTP(api, sessions, twoFactor, now)
 	registerSystemEmail(api, sessions, systemMail)
 	registerEmailVerification(api, verification)
-	registerMembers(api, memberService)
+	registerMembers(api, sessions, memberService)
 	registerMaintenance(api, sessions, maintenanceService)
 	registerRegistration(api, registrations)
 	registerPasswordReset(api, passwordResets)
