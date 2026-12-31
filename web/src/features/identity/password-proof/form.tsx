@@ -14,7 +14,11 @@ const passwordFields = ["currentPassword"] as const;
  * PasswordForm is a form named label that asks for the account's password,
  * its field named fieldLabel and described by lead. notice, where given, is
  * shown above the field and read with it, before lead; a blank line in it
- * starts a paragraph. mutation sends what variables makes of the password;
+ * starts a paragraph. mutation sends what variables makes of the password. The
+ * form resets it after a success, so only onDone has the answer; without a
+ * gcTime of 0 the password stays in memory even so. A failure stays in it, with
+ * the password, until an edit or a reset, also when the form leaves the page: a
+ * later form on the same mutation still says it, unless it stood on the field.
  * onDone receives its answer, and onRefused a failure, after a wrong password
  * shows on the field. message words a failure the field doesn't show. button
  * names the submit button, which says working while it sends; beside, e.g. a
@@ -64,6 +68,9 @@ export function PasswordForm<TData, TVariables>({
       if (sent.outcome === "refused") onRefused?.(sent.error);
       if (sent.outcome !== "done") return;
       formApi.reset();
+      // The mutation holds the password it sent for as long as its owner shows,
+      // which can be long after this form.
+      mutation.reset();
       onDone(sent.data);
     },
   });

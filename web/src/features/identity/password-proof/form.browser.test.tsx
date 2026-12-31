@@ -4,6 +4,7 @@ import { page, userEvent } from "vite-plus/test/browser/context";
 import { useStartTOTPEnrollment } from "@/api/generated/amplop";
 import type { ApiError } from "@/api/transport";
 import { boxesOf } from "@/test/layout";
+import { testQueryClient } from "@/test/query-client";
 import { renderWithQueries } from "@/test/render-with-queries";
 import { data, fakeServer, held, memberSession, problem, type Server } from "@/test/server";
 import { PasswordForm } from "./form";
@@ -19,12 +20,13 @@ const button = () => page.getByRole("button", { name: "Open the safe" });
 
 /**
  * SafeForm is a PasswordForm with words of its own, on one of the operations
- * that ask for the password. extra replaces or adds props.
+ * that ask for the password, as two-factor's setup asks it. extra replaces or
+ * adds props.
  */
 function SafeForm(
   extra: Partial<Omit<Parameters<typeof PasswordForm>[0], "mutation" | "variables">>,
 ): ReactElement {
-  const mutation = useStartTOTPEnrollment();
+  const mutation = useStartTOTPEnrollment({ mutation: { gcTime: 0 } });
   return (
     <PasswordForm
       email="ana@example.com"
@@ -43,12 +45,15 @@ function SafeForm(
 
 /**
  * show renders SafeForm with extra, for a signed-in member of the returned
- * server, which takes any password.
+ * server, which takes any password. client is the query client around it.
  */
-async function show(extra: Parameters<typeof SafeForm>[0] = {}): Promise<Server> {
+async function show(
+  extra: Parameters<typeof SafeForm>[0] = {},
+  client = testQueryClient(),
+): Promise<Server> {
   const server = fakeServer(memberSession).install();
   server.on("POST", operation, () => data(answer, created));
-  await renderWithQueries(<SafeForm {...extra} />);
+  await renderWithQueries(<SafeForm {...extra} />, client);
   return server;
 }
 
@@ -90,10 +95,11 @@ describe("PasswordForm", () => {
     await expect.element(page.getByRole("button", { name: "Opening..." })).toBeVisible();
   });
 
-  it("sends the password as typed, hands on the answer, and empties the field", async () => {
+  it("sends the password as typed, hands on the answer, and keeps no password", async () => {
     // Given
     const onDone = vi.fn<(result: unknown) => void>();
-    const server = await show({ onDone });
+    const client = testQueryClient();
+    const server = await show({ onDone }, client);
 
     // When
     await send();
@@ -102,6 +108,8 @@ describe("PasswordForm", () => {
     await expect.poll(() => onDone.mock.calls).toEqual([[{ data: answer }]]);
     expect(server.requests.map(({ body }) => body)).toEqual([{ currentPassword: " pass word " }]);
     await expect.element(field()).toHaveValue("");
+    // Nothing visible says that the sent password is gone from memory too.
+    await expect.poll(() => client.getMutationCache().getAll()).toEqual([]);
   });
 
   it("shows a wrong password on the field, and tells its caller", async () => {
