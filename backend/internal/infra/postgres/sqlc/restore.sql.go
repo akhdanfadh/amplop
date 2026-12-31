@@ -35,14 +35,19 @@ func (q *Queries) GetDatabaseGeneration(ctx context.Context) (uuid.UUID, error) 
 }
 
 const getLastRestore = `-- name: GetLastRestore :one
-SELECT restored_at FROM database_generation
+SELECT restored_at, data_as_of FROM database_generation
 `
 
-func (q *Queries) GetLastRestore(ctx context.Context) (*time.Time, error) {
+type GetLastRestoreRow struct {
+	RestoredAt *time.Time
+	DataAsOf   *time.Time
+}
+
+func (q *Queries) GetLastRestore(ctx context.Context) (GetLastRestoreRow, error) {
 	row := q.db.QueryRow(ctx, getLastRestore)
-	var restored_at *time.Time
-	err := row.Scan(&restored_at)
-	return restored_at, err
+	var i GetLastRestoreRow
+	err := row.Scan(&i.RestoredAt, &i.DataAsOf)
+	return i, err
 }
 
 const isRestoreRecorded = `-- name: IsRestoreRecorded :one

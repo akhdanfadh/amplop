@@ -11,6 +11,11 @@ export const CurrentSession = zod.object({
   "emailVerified": zod.boolean().describe('Whether the account proved control of its email address with a verification link.'),
   "keptOut": zod.boolean().describe('Whether maintenance keeps this account out: the session stays, and until maintenance ends it can only call Get Current Session and Sign Out.'),
   "maintenanceReason": zod.union([zod.literal('by-hand'),zod.literal('restore'),zod.literal(null)]).nullable().describe('Why amplop is under maintenance; null while it is not. restore is a maintenance that a recorded restore started, until its first end.'),
+  "restoreNotice": zod.object({
+  "dataAsOf": zod.iso.datetime({"offset":true}).nullable().describe('The time the restored data is from, read from the newest run of background work: shortly before the backup, or up to about an hour before it when Gmail cannot be connected. It is later than the backup if amplop ran on the restored data before the restore was recorded. Null when it is not known.'),
+  "dismissedAt": zod.iso.datetime({"offset":true}).nullable().describe('When the account dismissed the notice (Dismiss Restore Notice). Null until then: a client shows it on every page once maintenanceReason is no longer restore.'),
+  "restoredAt": zod.iso.datetime({"offset":true}).describe('When the restore was recorded.')
+}).optional().describe('Present after amplop\'s database was restored from a backup. Absent for an account made since.'),
   "role": zod.enum(['member', 'admin']),
   "underMaintenance": zod.boolean().describe('Whether amplop is under maintenance: only administrators can then use it.')
 })

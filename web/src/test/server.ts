@@ -7,6 +7,7 @@ import type {
   ProblemType,
   RegistrationAvailability,
   ResponseRegistrationSettings,
+  RestoreNotice,
   SystemEmailSettings,
 } from "@/api/generated/model";
 // Only its type: the contract's paths and methods, so a route for a path
@@ -178,6 +179,16 @@ export const restoredMaintenance: MaintenanceSettings = {
   allowedActions: ["end", "choose-passwords"],
   keepPasswords: false,
   systemEmailTestedSinceRestore: true,
+};
+
+/**
+ * The notice of a restore, as an account of the restored data has it until it
+ * dismisses it.
+ */
+export const restoreNotice: RestoreNotice = {
+  restoredAt: "2026-11-02T08:14:00Z",
+  dataAsOf: "2026-11-01T22:41:00Z",
+  dismissedAt: null,
 };
 
 /**

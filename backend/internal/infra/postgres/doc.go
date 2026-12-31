@@ -63,7 +63,8 @@
 //     member's failed sign-ins also by email under the member's row, and a
 //     single one by its ID with no other lock, or, when the commit that saved
 //     it got no answer, under the lock it was counted under. Saving one waits
-//     for no one, so it needs no rank.
+//     for no one, so it needs no rank. A member's restore_notices row sits here
+//     as well: a dismissal locks it with no other lock.
 //  6. The connected_accounts row.
 //  7. The account's sync_states row, or its outgoing_messages rows. No
 //     transaction takes both, except a disconnect, whose cascade deletes
@@ -89,7 +90,8 @@
 // this order: it empties the schema transient, ranks 5 and 8, table by table,
 // writes the row of database_generation, which nothing else writes, then
 // changes each area's rows, those of users, rank 4, the maintenance row,
-// rank 2, and those of outgoing_messages, rank 7, and may save jobs, rank 9.
+// rank 2, those of restore_notices, rank 5, and those of outgoing_messages,
+// rank 7, and may save jobs, rank 9.
 // [Migrate] runs it under the migration lock, and refuses beside a copy that
 // holds the copy lock ([HoldCopyLock]), and [Open] refuses the database until
 // it has committed. What holds no copy lock can still wait for it, deadlock

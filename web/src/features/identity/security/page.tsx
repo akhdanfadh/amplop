@@ -8,6 +8,7 @@ import { LoadingLine } from "@/components/loading-line";
 import { RefreshError } from "@/components/refresh-error";
 import { useSignOut } from "@/features/identity/auth/use-sign-out";
 import { EmailVerificationSection } from "@/features/identity/email-verification/section";
+import { RestoreNoticeSection } from "@/features/identity/restore-notice/section";
 import { SessionList } from "@/features/identity/sessions/list";
 import { SettingsPage } from "@/components/settings-page";
 import { securityName } from "./text";
@@ -21,8 +22,8 @@ const securityLead = "Your email address, two-factor authentication, and where y
 
 /**
  * SecurityPage is the account's security settings: the email address and its
- * verification, two-factor authentication, which opens its own page, and
- * the signed-in browsers.
+ * verification, two-factor authentication, which opens its own page, the signed-in
+ * browsers, and, after a restore, the way back to what it says to check.
  */
 export function SecurityPage(): ReactElement {
   const navigate = useNavigate();
@@ -92,6 +93,9 @@ export function SecurityPage(): ReactElement {
             sending={sending}
             verified={current.data.data.emailVerified}
           />
+          {current.data.data.restoreNotice?.dismissedAt && (
+            <RestoreNoticeSection notice={current.data.data.restoreNotice} />
+          )}
         </>
       )}
     </SettingsPage>

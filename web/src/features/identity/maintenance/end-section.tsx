@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactElement } from "react";
+import { useRef, useState, type ReactElement, type ReactNode } from "react";
 import { useIsMutating, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { userMessage } from "@/api/problem";
@@ -25,13 +25,18 @@ import { restoredEndQuestion } from "./text";
  * PasswordsSection chooses. The server's allowedActions decides whether ending
  * is offered; where it isn't and systemEmailTestedSinceRestore explains why, a
  * way to System email stands in its place. Once maintenance has ended, by the
- * button or elsewhere, its heading says so and the button goes. It shows
- * nothing while a maintenance started by hand since then runs.
+ * button or elsewhere, its heading says so and children, e.g. what to do next,
+ * take the button's place. It shows nothing when it has seen no restore's
+ * maintenance since it appeared, or while one started by hand since then runs.
  */
-export function EndSection(): ReactElement | null {
+export function EndSection({ children }: { children?: ReactNode }): ReactElement | null {
   const signedIn = useLiveSession();
   const reason = signedIn?.maintenanceReason;
   const afterRestore = reason === "restore";
+  // Whenever it is seen, not only as the page opens: amplop can be restored
+  // again under a page that opened after the end.
+  const [seen, setSeen] = useState(afterRestore);
+  if (afterRestore && !seen) setSeen(true);
 
   const client = useQueryClient();
   const actionsRef = useRef<HTMLDivElement>(null);
@@ -50,8 +55,8 @@ export function EndSection(): ReactElement | null {
   const unsure = saving || read.isRefetchError;
   const canEnd = settings?.allowedActions.includes("end");
   const blocked = !canEnd && settings?.systemEmailTestedSinceRestore === false;
-  // The page Maintenance ends that one.
-  if (reason === "by-hand") return null;
+  // The page Maintenance ends the one started by hand.
+  if (!seen || reason === "by-hand") return null;
   const question =
     settings &&
     restoredEndQuestion(
@@ -71,6 +76,7 @@ export function EndSection(): ReactElement | null {
       // A refusal can take the pressed button away, e.g. the settings changed.
       home={() => actionsRef.current?.querySelector<HTMLElement>("button, a") ?? null}
     >
+      {!afterRestore && children}
       {afterRestore && !settings && !failure.error && (
         <LoadingLine>Checking how maintenance can end...</LoadingLine>
       )}

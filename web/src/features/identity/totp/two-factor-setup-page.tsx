@@ -136,11 +136,20 @@ export function TwoFactorSetupPage({
         )
       }
     >
-      {/* First, since its "it" is the two-factor authentication of the lead. */}
+      {/* First, since the "it" of both is two-factor authentication, as in the
+          lead. */}
       {offers && (
-        <p id={riskId} className="text-sm">
-          {withoutTwoFactor(session.role)}
-        </p>
+        <div id={riskId} className="flex flex-col gap-2 text-sm">
+          {/* Before the risk: whoever set it up a week ago would not know why
+              it is offered again. */}
+          {session.restoreNotice?.dismissedAt === null && (
+            <p>
+              amplop was restored from a backup. If you had two-factor authentication on, the
+              restore might have turned it off.
+            </p>
+          )}
+          <p>{withoutTwoFactor(session.role)}</p>
+        </div>
       )}
       <SetupDoneNotice />
       {/* Not while a setup from another tab runs: the authenticator app

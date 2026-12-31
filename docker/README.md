@@ -967,6 +967,10 @@ docker compose exec -T amplop amplop end-maintenance
 A member who has used up their links can ask again after
 [`clear-limits`](#limits).
 
+Once maintenance has ended, everyone whose account was in the backup gets a
+notice in amplop: at the top of every page until they dismiss it, with the time
+the restored data is from and a link to what to check in their own account.
+
 If the command with `--wait` fails, or does not return, see [When amplop is
 not ready](#when-amplop-is-not-ready). Where that section says
 `docker compose up -d`, run `docker compose up -d --wait amplop` here:
@@ -1038,8 +1042,8 @@ docker compose run --rm --no-deps amplop record-restore
 Then follow the steps above from `docker compose up -d --wait amplop`.
 That start signs everyone out, ends every link sent before, and sends no
 message that was waiting. It puts amplop under maintenance too, until you
-end it as above. The line with `rebuild-search` rebuilds the search index
-before Caddy opens the site.
+end it as above; everyone then gets the notice. The line with
+`rebuild-search` rebuilds the search index before Caddy opens the site.
 
 If you forget it, amplop can send such a message a second time, and a
 session someone ended, or a link someone used, works again. amplop is then

@@ -22,6 +22,7 @@ export const idempotentWrites: ReadonlySet<string> = new Set<string>([
   "sendMessageAgain",
   "dismissOutgoingMessage",
   "stopTOTPOffer",
+  "dismissRestoreNotice",
 ] satisfies Operation[]);
 
 /**

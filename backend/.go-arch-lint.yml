@@ -87,6 +87,7 @@ components:
       - internal/identity/passwordreset
       - internal/identity/recovery
       - internal/identity/registration
+      - internal/identity/restorenotice
       - internal/identity/session
       - internal/identity/setup
       - internal/identity/systememail

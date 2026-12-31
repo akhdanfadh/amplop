@@ -1,18 +1,21 @@
 # Identity
 
-Accounts, sign-in, two-factor authentication, registration, maintenance, and system email, one folder per feature, or per piece that several features share, in four groups:
+Accounts, sign-in, two-factor authentication, registration, maintenance, and system email, one folder per feature, or per piece that several features share, in five groups:
 
 - **Signing in.** `auth/`, `password-reset/`.
   `password-from-link/` holds the page of an emailed link that sets a password, which `password-reset/` and `registration/` share: each brings its own operation, schema, and words.
   `ask-for-link/` holds the form that asks for an emailed link, and the state of the page around it (`AskForLinkShown`), which the same two share: each page brings its own operation, schema, and words.
   Each has a folder of its own, since neither feature owns it.
-- **A member's own security.** `security/` puts the Security page together from `email-verification/`, `totp/` and `sessions/`.
+- **A member's own security.** `security/` puts the Security page together from `email-verification/`, `totp/`, `sessions/`, and, once a restore's notice is dismissed, `restore-notice/`.
   `password-proof/` asks a signed-in member for their password again, on a page (`PasswordForm`, as in `totp/`) or in a dialog over one (`PasswordDialog`, as in `system-email/`): each caller brings its own operation and words.
 - **This amplop.** `members/`, `registration/`, `maintenance/`, `system-email/`: the settings only administrators have.
-  `restore-notice/` is the page that says what to check after a restore from a backup, and where an administrator chooses what the end of its maintenance does with members' passwords (`PasswordsSection`).
+  On `restore-notice/`'s page (below) an administrator checks this amplop after a restore from a backup, and chooses what the end of its maintenance does with members' passwords (`PasswordsSection`).
   A restore's maintenance ends only there, under those checks (`EndSection`), and one started by hand only on Maintenance (`MaintenanceSection`), so each has one button; `MaintenanceBanner` leads to the right one.
   `maintenance/` also holds the card a kept-out member meets (`MaintenanceCard`).
   `registration/` also holds the visitor's `/register` and `/register/complete` pages, and `system-email/` the banner that tells every administrator of a change (`SystemEmailChanged`).
+- **After a restore.** `restore-notice/` tells every member whose account was in the backup: a banner (`RestoreNoticeBanner`) leads to the page that says what to check (`RestoreNoticePage`), where they dismiss it, and Security then keeps the way back (`RestoreNoticeSection`).
+  All three read the notice from the session.
+  The two-factor offer (`TwoFactorSetupPage`) reads it too, to say why it might be back.
 - **First setup.** `setup/`, and `setup-reminder/`, the banners for each setup step the signed-in member owes.
 
 ## The two-factor offer

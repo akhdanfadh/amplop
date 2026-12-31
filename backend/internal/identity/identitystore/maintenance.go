@@ -51,7 +51,7 @@ func readMaintenanceDetails(ctx context.Context, queries *sqlc.Queries, db sqlc.
 	if err != nil {
 		return maintenance.Details{}, err
 	}
-	restoredAt, err := postgres.LastRestore(ctx, db)
+	restoredAt, _, err := postgres.LastRestore(ctx, db)
 	if err != nil {
 		return maintenance.Details{}, fmt.Errorf("read the last restore: %w", err)
 	}

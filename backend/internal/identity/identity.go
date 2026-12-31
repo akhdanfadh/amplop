@@ -24,6 +24,7 @@ import (
 	"amplop/internal/identity/passwordreset"
 	"amplop/internal/identity/recovery"
 	"amplop/internal/identity/registration"
+	"amplop/internal/identity/restorenotice"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/setup"
 	"amplop/internal/identity/systememail"
@@ -77,10 +78,11 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 	passwordResets := passwordreset.New(db, systemMail, maintenanceService, budget, publicURL, now)
 	memberService := members.New(db, now)
 	recoveries := recovery.New(db, systemMail, publicURL)
+	restoreNotices := restorenotice.New(db, now)
 
 	return &Area{
 		mountAPI: func(api *httpapi.API) {
-			identityapi.Register(api, setups, sessions, twoFactor, systemMail, verification, memberService, maintenanceService, registrations, passwordResets, now)
+			identityapi.Register(api, setups, sessions, twoFactor, systemMail, verification, memberService, maintenanceService, registrations, passwordResets, restoreNotices, now)
 		},
 		mountJobs: func(w *dbosutil.Worker, waits identityjobs.Waits) error {
 			return identityjobs.Register(w, sessions, twoFactor, systemMail, verification, registrations, passwordResets, recoveries, waits, logger)

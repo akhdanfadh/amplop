@@ -188,8 +188,8 @@ describe("Restored from a backup", () => {
   });
 
   it.each([
-    { who: "an administrator without maintenance", session: adminSession },
-    { who: "an administrator during one started by hand", session: byHand },
+    { who: "an administrator with no notice, without maintenance", session: adminSession },
+    { who: "an administrator with no notice, during one started by hand", session: byHand },
   ])("opens the settings instead for $who", async ({ session }) => {
     // Given
     const server = fakeServer(session);
