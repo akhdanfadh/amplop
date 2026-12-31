@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode"
@@ -548,6 +549,32 @@ func TestProblemTypeTitles(t *testing.T) {
 		see("the Problem types table", strings.Trim(cells[0], "| `"), statusTitle{cells[1], cells[2]})
 	}
 	assert.NotZero(t, rows, "the API overview has no Problem types table: the test reads it wrongly")
+}
+
+// Every error response an operation documents itself says in its own words
+// when it is given. One left with its status's name tells a client nothing,
+// and where a shared problem has the same status it runs on into the sentence
+// added for that one.
+func TestErrorsDescribed(t *testing.T) {
+	spec := servertest.Spec(t)
+
+	own := 0
+	for path, item := range spec.Paths.Map() {
+		for method, op := range item.Operations() {
+			for code, response := range op.Responses.Map() {
+				status, err := strconv.Atoi(code)
+				// A response under components/responses is shared.
+				if err != nil || status < http.StatusBadRequest || response.Ref != "" {
+					continue
+				}
+				own++
+				require.NotNil(t, response.Value.Description, "%s %s %s", method, path, code)
+				assert.False(t, strings.HasPrefix(*response.Value.Description, http.StatusText(status)),
+					"%s (%s %s) at %s: set the response's Description to when it is given", op.OperationID, method, path, code)
+			}
+		}
+	}
+	assert.NotZero(t, own, "no operation documents an error itself: the test reads the contract wrongly")
 }
 
 // The contract documents Retry-After, in whole seconds, on every 429 and

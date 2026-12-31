@@ -38,13 +38,16 @@ func (in *passwordProofInput[Body]) Resolve(ctx huma.Context) []error {
 	return httpapi.ClientAddr(ctx, &in.addr)
 }
 
-// passwordProofResponses adds the password check's failures to responses.
+// passwordProofResponses adds the password check's failures to responses,
+// beside any 422 examples they already hold. The caller describes the 422, whose
+// other refusals it knows.
 func passwordProofResponses(responses map[string]*huma.Response) {
 	invalid := responses[strconv.Itoa(http.StatusUnprocessableEntity)]
-	invalid.Description = "The request inputs or the password are invalid."
-	invalid.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
-		"invalidPassword": {Value: passwordProblem(account.ErrInvalidCredentials)},
+	content := invalid.Content[httpapi.ProblemContentType]
+	if content.Examples == nil {
+		content.Examples = map[string]*huma.Example{}
 	}
+	content.Examples["invalidPassword"] = &huma.Example{Value: passwordProblem(account.ErrInvalidCredentials)}
 
 	throttled := responses[strconv.Itoa(http.StatusTooManyRequests)]
 	throttled.Description = "Too many recent wrong passwords for this account from this address."
