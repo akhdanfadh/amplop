@@ -4,8 +4,9 @@
 # in both Compose files, or if a step of the image's build would run
 # emulated, or if the operator's file names no exact release of amplop,
 # another release's guide, or a build, or if GitHub's web jobs leave test
-# files out or checks-passed leaves a job out, and prints each problem and
-# how to fix it; never edits files.
+# files out, checks-passed leaves a job out, or a release could be published
+# unasked or with a job red, and prints each problem and how to fix it; never
+# edits files.
 # Renovate moves Go, pnpm, Playwright, and Meilisearch in one pull request
 # each, but Vite+ only in part (.github/renovate.jsonc), and a change by
 # hand can miss a place, so the checks hold each upgrade to all its places:
@@ -350,13 +351,15 @@ fi
 # services that are built, or none for each. The addresses stand in
 # comments, which $config lacks, so they come from the file itself.
 # Docker has no command that splits an image reference, so a pattern reads
-# ${AMPLOP_IMAGE:-<name>:vX.Y.Z[@sha256:<digest>]}.
+# ${AMPLOP_IMAGE:-<name>:vX.Y.Z}. A digest is refused: it does not exist before
+# the build, and scripts/make-release-files.sh writes it into the file a
+# release attaches.
 operators_file() {
 	printf '%s' "$config" | "$node" -e '
 		const { readFileSync } = require("node:fs");
 		const { services } = JSON.parse(readFileSync(0, "utf8"));
 		const image = services.amplop.image ?? "";
-		console.log(/^\$\{AMPLOP_IMAGE:-[^:@]+:(v\d+\.\d+\.\d+)(@sha256:[0-9a-f]{64})?\}$/.exec(image)?.[1] ?? "none");
+		console.log(/^\$\{AMPLOP_IMAGE:-[^:@]+:(v\d+\.\d+\.\d+)\}$/.exec(image)?.[1] ?? "none");
 		const text = readFileSync("docker/compose.yaml", "utf8");
 		const guides = [...text.matchAll(/\/blob\/([^/]+)\/docker\/README\.md/g)].map((match) => match[1]);
 		console.log([...new Set(guides)].join(" ") || "none");
@@ -369,7 +372,7 @@ guide_version=$(printf '%s\n' "$operators" | sed -n 2p)
 built=$(printf '%s\n' "$operators" | sed -n 3p)
 if [ "$amplop_version" = none ]; then
 	fail "docker/compose.yaml does not name amplop at an exact version." \
-		"Write its image as \${AMPLOP_IMAGE:-<name>:vX.Y.Z}, with or without a digest."
+		"Write its image as \${AMPLOP_IMAGE:-<name>:vX.Y.Z}, without a digest: only a release's own file names one."
 elif [ "$guide_version" != "$amplop_version" ]; then
 	fail "docker/compose.yaml runs amplop $amplop_version and links the guide of $guide_version." \
 		"Write $amplop_version in the guide's address."
@@ -410,6 +413,32 @@ fi
 if [ -n "$not_needed" ]; then
 	fail "checks-passed in .github/workflows/checks.yml does not need: $not_needed. A pull request could merge with it red." \
 		"Add it to checks-passed's needs."
+fi
+
+# The release run: its job publish names and publishes, so it waits for the
+# owner in the environment release, and it needs every other job. A red check
+# it does not need would not stop the release.
+# release_jobs prints two lines: publish's environment, and the jobs it does
+# not need.
+release_jobs() {
+	"$node" -e '
+		const { parse } = require("./web/node_modules/yaml");
+		const { jobs } = parse(require("fs").readFileSync(".github/workflows/release.yml", "utf8"));
+		const { publish, ...others } = jobs;
+		console.log(publish?.environment ?? "none");
+		console.log(Object.keys(others).filter((name) => !publish?.needs?.includes(name)).join(" "));'
+}
+# Assigned before it is split, so that a failure stops the script.
+jobs=$(release_jobs)
+environment=$(printf '%s\n' "$jobs" | sed -n 1p)
+not_needed=$(printf '%s\n' "$jobs" | sed -n 2p)
+if [ "$environment" != release ]; then
+	fail "The job publish in .github/workflows/release.yml has the environment $environment, so nobody is asked before a release." \
+		"Give it the line environment: release."
+fi
+if [ -n "$not_needed" ]; then
+	fail "The job publish in .github/workflows/release.yml does not need: $not_needed. A release could be published with it red." \
+		"Add it to publish's needs."
 fi
 
 exit "$failed"

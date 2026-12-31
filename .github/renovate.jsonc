@@ -87,8 +87,8 @@
   // make check fails on an untidy go.mod.
   "postUpdateOptions": ["gomodTidy"],
 
-  // amplop's own image in docker/compose.yaml, whose version and digest the
-  // release's own pull requests write. The images of measure/ need no entry:
+  // amplop's own image in docker/compose.yaml, whose version the release's own
+  // pull request writes. The images of measure/ need no entry:
   // Renovate skips a Compose service that is built here, and a FROM with no
   // version.
   // NOTE: Renovate 45.6.6 reads the default inside ${AMPLOP_IMAGE:-...}, which

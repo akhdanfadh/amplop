@@ -5,6 +5,7 @@ Each release of amplop has a `compose.yaml` that names every image it runs at on
 Nothing is built on the server.
 
 `compose.dev.yaml` and the `Dockerfile` in this folder are not part of that: they are for developing amplop ([Local services](../CONTRIBUTING.md#local-services)) and building its image.
+`release-notes/` holds the words of each release's notes.
 
 Run every command here in the folder that holds your `compose.yaml`.
 
@@ -26,8 +27,8 @@ Run every command here in the folder that holds your `compose.yaml`.
 
 ## First run
 
-amplop has no release yet, so these downloads do not exist yet.
-To run it today, [build the image yourself](../backend/README.md#run-this-checkouts-image).
+These downloads exist once v0.1.0 is on the [releases page](https://github.com/akhdanfadh/amplop/releases).
+Until then, [build the image yourself](../backend/README.md#run-this-checkouts-image).
 
 1. Make a folder, and download the latest release's files into it:
 
@@ -722,6 +723,44 @@ If you skipped releases, upgrade as above in one step, or go through these steps
 
 - **Several copies, one at a time,** so that the site stays up: [Upgrading several copies](#upgrading-several-copies).
 
+### Upgrading by itself
+
+The name `ghcr.io/akhdanfadh/amplop:v0` always means the newest `0.x` release.
+To follow it, set it in `.env`, as in [Running another image](#running-another-image):
+
+```sh
+AMPLOP_IMAGE=ghcr.io/akhdanfadh/amplop:v0
+```
+
+This is for one copy of amplop.
+With [several](#upgrading-several-copies), upgrade by hand, in the order given there.
+
+Run these two commands on a schedule, e.g. every night.
+`--wait` ends with an error when amplop does not start, so have the schedule tell you:
+
+```sh
+docker compose pull amplop
+docker compose up -d --wait
+```
+
+What you give up:
+
+- No backup is taken first, and migrations have no undo.
+  Keep [backups](#backups) on a schedule of their own.
+- Nobody reads the release's notes first, and the site is down while amplop updates its database.
+- PostgreSQL, Meilisearch, and Caddy stay at the versions of the `compose.yaml` you have.
+  Take the latest release's from time to time.
+- `v0` is a name, which each release moves.
+  `compose.yaml` pins amplop by its digest, which nobody can move.
+
+`v0` never moves to a `v1` release.
+The name `latest` does: it is always the newest release, and a new major version can need steps by hand.
+
+If amplop refuses because a release must be installed first, set that one in `AMPLOP_IMAGE`, start it, then set `v0` again.
+To go back, set the release before, e.g. `ghcr.io/akhdanfadh/amplop:v0.1.0`.
+`docker compose ps` shows `v0` here.
+Which release runs is in the line `starting amplop` of `docker compose logs amplop`.
+
 ### Going back
 
 After a bad upgrade, first go back to the release you had.
@@ -753,7 +792,7 @@ Take only that release's file, `curl -fLO https://github.com/akhdanfadh/amplop/r
 After an update that failed halfway, the release you had still starts.
 
 If you took a new file more than once, `compose.previous.yaml` may no longer be the release that worked: take that one by its address.
-`docker compose ps amplop` shows which version runs, under `IMAGE`.
+`docker compose ps amplop` shows which version runs, under `IMAGE`, or, if you follow `v0` or `latest`, the line `starting amplop` in `docker compose logs amplop`.
 
 ### When search does not come back
 

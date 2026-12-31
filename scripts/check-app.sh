@@ -21,11 +21,15 @@ url=https://localhost:8443
 COMPOSE_FILE=
 . scripts/check-stack.sh
 
-# The operator's files but example.env, which check-stack.sh fills in.
+# The files a release attaches, laid out as docker/README.md, "First run",
+# says, so a file the stack mounts must be one of them. Any digest will do,
+# since AMPLOP_IMAGE names the image that runs. check-stack.sh fills in the
+# settings.
 install=$work/install
-mkdir -p "$install/caddy"
-cp docker/compose.yaml "$install/"
-cp docker/caddy/Caddyfile "$install/caddy/"
+digest=sha256:$(printf '%064d' 0)
+scripts/make-release-files.sh docker/compose.yaml "$digest" "$install"
+mkdir "$install/caddy"
+mv "$install/Caddyfile" "$install/caddy/"
 # Exported by check-stack.sh.
 COMPOSE_FILE=$install/compose.yaml
 

@@ -4,3 +4,6 @@
 
 # Message content of the development stacks (AMPLOP_CONTENT_FOLDER)
 /.content/
+
+# The files make release-files makes
+/release/

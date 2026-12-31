@@ -30,7 +30,7 @@ setup() {
 		site/landing/package.json site/landing/pnpm-lock.yaml \
 		web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml \
 		.github/renovate/package.json .github/renovate/pnpm-lock.yaml \
-		.github/workflows/checks.yml; do
+		.github/workflows/checks.yml .github/workflows/release.yml; do
 		mkdir -p "$WORK/$(dirname "$file")"
 		cp "$ROOT/$file" "$WORK/$file"
 	done
@@ -342,12 +342,11 @@ FROM --platform=\$BUILDPLATFORM gcr.io"
 	failed_with "mounts the content volume at nowhere"
 }
 
-@test "the operator's file names amplop at one version with its digest" {
+@test "the operator's file names amplop's digest, which only a release's file does" {
 	digest=$(printf '%064d' 0)
 	replace docker/compose.yaml '\(amplop:v[0-9.]*\)}' "\\1@sha256:$digest}"
 	check
-	[ "$status" -eq 0 ]
-	[ -z "$output" ]
+	failed_with "without a digest: only a release's own file names one."
 }
 
 @test "the operator's file names amplop at no exact version" {
@@ -407,4 +406,16 @@ FROM --platform=\$BUILDPLATFORM gcr.io"
 	replace .github/workflows/checks.yml ' check-web-3, check-app,' ' check-app,'
 	check
 	failed_with "does not need: check-web-3."
+}
+
+@test "the release's job publish waits for nobody's approval" {
+	replace .github/workflows/release.yml '^    environment: release$' '    # no environment'
+	check
+	failed_with "The job publish in .github/workflows/release.yml has the environment none, so nobody is asked before a release."
+}
+
+@test "the release's job publish does not need a job" {
+	replace .github/workflows/release.yml 'needs: \[check-release, build\]' 'needs: [check-release]'
+	check
+	failed_with "The job publish in .github/workflows/release.yml does not need: build."
 }

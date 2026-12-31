@@ -21,8 +21,8 @@ amplop is for someone who runs their own server and wants their mail
 accounts in one inbox there, for themselves and the people they invite.
 It runs on one machine with Docker Compose.
 
-amplop is in early development: Gmail is its only provider so far, and
-there is no release yet, so expect breaking changes before 1.0.
+amplop is in early development: Gmail is its only provider so far.
+Expect breaking changes before 1.0.
 
 ## Features
 
@@ -66,8 +66,8 @@ there is no release yet, so expect breaking changes before 1.0.
 
 ## Quick start
 
-amplop has no release yet.
-[Try the demo](https://amplop.akhdan.dev/demo/), or [build amplop from its source](backend/README.md#run-this-checkouts-image) as a trial: a newer build, and the first release, start with an empty database.
+Once v0.1.0 is on the [releases page](https://github.com/akhdanfadh/amplop/releases), install it with [First run](docker/README.md#first-run) in the self-hosting guide.
+Until then, [try the demo](https://amplop.akhdan.dev/demo/), or [build amplop from its source](backend/README.md#run-this-checkouts-image) as a trial: a newer build, and the first release, start with an empty database.
 
 amplop offers Gmail once you add a Google OAuth client of your own, which
 [Connecting Gmail](docker/README.md#connecting-gmail) walks through.

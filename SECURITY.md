@@ -19,6 +19,5 @@ time to reach installations before you publish details.
 
 ## Supported versions
 
-amplop has no release yet.
 Fixes land on the default branch.
 Until the first release an installation cannot be upgraded: to get a fix, [build amplop again](backend/README.md#run-this-checkouts-image) and start with an empty database.
