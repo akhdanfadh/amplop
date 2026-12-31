@@ -5,9 +5,7 @@ This file covers what spans more than one file; each file's comments cover the r
 
 ## Why the code check is a type of its own
 
-Sign-in's code step needs the code check, and two-factor needs sign-in's password check.
-So `internal/identity` builds them in this order: `Verifier`, then `session.Service`, which takes it, then `Service`, which takes both.
-`session` imports this package, so this package cannot import it back: it declares `passwordVerifier`, an interface of the one method it needs.
+Sign-in's code step and two-factor's own operations check codes in the same way, with the same limit, so the check is one type, `Verifier`, that both services take.
 
 ## The OTP library
 
@@ -35,8 +33,8 @@ sequenceDiagram
     participant V as totp.Verifier
     participant S as session.Service
     B->>H: POST /totp with the password
+    H->>S: VerifyPassword
     H->>T: StartEnrollment
-    T->>S: VerifyPassword
     T-->>B: the secret and its URI
     B->>H: POST /totp/enrollment/code with a code
     H->>T: VerifyEnrollmentCode

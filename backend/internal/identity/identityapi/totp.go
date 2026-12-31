@@ -24,7 +24,7 @@ const (
 
 type totpHandler struct {
 	service  *totp.Service
-	sessions *session.Service // finishes an enrollment, which replaces the session
+	sessions *session.Service // checks the password, and finishes an enrollment, which replaces the session
 	now      func() time.Time // counts the session cookie's lifetime
 }
 

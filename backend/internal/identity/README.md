@@ -26,7 +26,6 @@ flowchart TD
     Setup["setup"] --> Sessions["session"]
     Sessions --> Accounts["account"]
     Sessions --> TwoFactor["totp"]
-    TwoFactor --> Sessions
     Verification["emailverification"] --> Mail["systememail"]
     Registration["registration"] --> Mail
     Reset["passwordreset"] --> Mail
@@ -35,8 +34,6 @@ flowchart TD
 ```
 
 An arrow is a call from one feature's service to another's.
-`session` and `totp` call each other: sign-in asks `totp` to check a code, and `totp` asks sign-in to check the password before it shows a secret.
-[`totp`'s README](totp/README.md) says how the two are built in spite of that.
 The four arrows to `systememail` are sends.
 No feature calls `members`, `setup`, `recovery`, `registration`, `emailverification` or `passwordreset`.
 

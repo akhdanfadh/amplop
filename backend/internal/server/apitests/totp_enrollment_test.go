@@ -246,52 +246,73 @@ func TestTOTPEnrollmentFinishWaitsForMember(t *testing.T) {
 	}
 }
 
-// Starting an enrollment asks for the password, under the sign-in limits:
-// a session cookie alone cannot be used to guess it.
-func TestTOTPEnrollmentStartPassword(t *testing.T) {
+// Starting an enrollment and showing its backup codes again each ask for the
+// password, under the sign-in limits: a session cookie alone cannot be used
+// to guess it. A refused one makes and shows no secret and no codes.
+func TestTOTPEnrollmentPassword(t *testing.T) {
 	t.Parallel()
-	for _, c := range []struct {
-		name, password string
-		// failures is how many sign-ins failed before for the member's email
-		// from this client.
-		failures int
-		status   int
-		problem  string
-		field    string
-		// counted is whether the request adds a failure.
-		counted int
+	const missing = `{"type":"/api/v0/problems/validation-error","status":422,"title":"Invalid request","detail":"Correct the rejected request inputs.",
+		"errors":[{"location":"body.password","message":"This field is required."}]}`
+	const throttled = `{"type":"/api/v0/problems/sign-in-throttled","status":429,"title":"Too many attempts","detail":"Too many failed attempts."}`
+	for _, operation := range []struct {
+		name, path string
+		// status is the answer to the right password.
+		status int
+		given  func(t *testing.T, m totpMember)
 	}{
-		{"right", servertest.MemberPassword, 0, http.StatusCreated, "", "", 0},
-		{"wrong", "a wrong password", 0, http.StatusUnprocessableEntity, "/api/v0/problems/invalid-password", "body.password", 1},
-		{"right, after too many failures", servertest.MemberPassword, pairFailures, http.StatusTooManyRequests, signInThrottledType, "", 0},
+		{"start", totpPath, http.StatusCreated, func(*testing.T, totpMember) {}},
+		{"show the codes again", waitingCodesPath, http.StatusOK, func(t *testing.T, m totpMember) {
+			checkEnrollmentCode(t, m.deployment, m.api, m.client, startEnrollment(t, m.api, m.client, servertest.MemberPassword))
+		}},
 	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			// Given a signed-in member with c's failed sign-ins.
-			deployment := servertest.NewDeployment(t, servertest.Options{})
-			api := deployment.StartCopy(t, servertest.CopyOptions{})
-			saveSignInFailures(t, deployment, servertest.MemberEmail, visitorClient, c.failures, deployment.Clock.Now())
+		for _, c := range []struct {
+			name, body string
+			// failures is how many sign-ins failed before for the member's
+			// email from this client.
+			failures int
+			// problem is the refusal, or empty where the password is accepted.
+			problem string
+			// counted is how many failures the request adds.
+			counted int
+		}{
+			{"right", `{"password":"` + servertest.MemberPassword + `"}`, 0, "", 0},
+			{"missing", `{}`, 0, missing, 0},
+			{"empty", `{"password":""}`, 0, wrongPasswordProblem, 0},
+			{"wrong", `{"password":"a wrong password"}`, 0, wrongPasswordProblem, 1},
+			{"the last wrong one the limit allows", `{"password":"a wrong password"}`, pairFailures - 1, wrongPasswordProblem, 1},
+			{"wrong, after too many failures", `{"password":"a wrong password"}`, pairFailures, throttled, 0},
+			{"right, after too many failures", `{"password":"` + servertest.MemberPassword + `"}`, pairFailures, throttled, 0},
+			{"empty, after too many failures", `{"password":""}`, pairFailures, wrongPasswordProblem, 0},
+		} {
+			t.Run(operation.name+"/"+c.name, func(t *testing.T) {
+				t.Parallel()
+				// Given a signed-in member with c's failed sign-ins, whose
+				// setup is where the operation needs it.
+				m := newMember(t)
+				operation.given(t, m)
+				saveSignInFailures(t, m.deployment, servertest.MemberEmail, visitorClient, c.failures, m.deployment.Clock.Now())
+				before := accountRows(t, m.deployment.DB, m.id)
 
-			// When they start an enrollment with c's password.
-			body, err := json.Marshal(map[string]string{"password": c.password})
-			require.NoError(t, err)
-			got := answerOf(t, deployment.Member(t), jsonRequest(t, http.MethodPost, api.URL.JoinPath(totpPath).String(), string(body)))
+				// When they send c's body.
+				got := answerOf(t, m.client, jsonRequest(t, http.MethodPost, m.api.URL.JoinPath(operation.path).String(), c.body))
 
-			// Then the password decides, and a wrong one counts as a failed
-			// sign-in for that email from that client.
-			require.Equal(t, c.status, got.status, "body: %s", got.body)
-			want := slices.Repeat([]signInFailure{{servertest.MemberEmail, visitorClient}}, c.failures+c.counted)
-			assert.Equal(t, want, signInFailures(t, deployment))
-			if c.problem == "" {
-				return
-			}
-			typ, field := problemOf(t, got.body)
-			assert.Equal(t, c.problem, typ)
-			assert.Equal(t, c.field, field)
-			if c.status == http.StatusTooManyRequests {
-				assert.Positive(t, retryAfter(t, got.header))
-			}
-		})
+				// Then a wrong password the limit lets through counts as a
+				// failed sign-in for that email from that client, and nothing
+				// else does.
+				want := slices.Repeat([]signInFailure{{servertest.MemberEmail, visitorClient}}, c.failures+c.counted)
+				assert.Equal(t, want, signInFailures(t, m.deployment))
+				if c.problem == "" {
+					assert.Equal(t, operation.status, got.status, "body: %s", got.body)
+					return
+				}
+				// And a refusal says only why, and changed nothing.
+				assertProblem(t, c.problem, got)
+				assertOnlyCounted(t, m.deployment, m.id, before, signInAttempts, c.counted)
+				if got.status == http.StatusTooManyRequests {
+					assert.Positive(t, retryAfter(t, got.header))
+				}
+			})
+		}
 	}
 }
 
@@ -652,38 +673,33 @@ func TestTOTPEnrollmentCodesExpiry(t *testing.T) {
 	}
 }
 
-// No backup codes are shown to someone who does not know the password, to
-// another session than the one that started the enrollment, nor once none
-// wait, and the token in use stays good.
+// No backup codes are shown to another session than the one that started the
+// enrollment, nor once none wait, and the token in use stays good.
 func TestTOTPEnrollmentShowWaitingRefused(t *testing.T) {
 	t.Parallel()
 	check := func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy, client *http.Client) {
 		checkEnrollmentCode(t, deployment, api, client, startEnrollment(t, api, client, servertest.MemberPassword))
 	}
 	for _, c := range []struct {
-		name     string
-		given    func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy, client *http.Client)
-		password string
-		problem  string
-		// counted is how many failed sign-ins the request counts.
-		counted int
+		name    string
+		given   func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy, client *http.Client)
+		problem string
 	}{
-		{"a wrong password", check, "a wrong password", wrongPasswordProblem, 1},
-		{"nothing started", func(*testing.T, *servertest.Deployment, *servertest.Copy, *http.Client) {}, servertest.MemberPassword, notWaitingProblem, 0},
+		{"nothing started", func(*testing.T, *servertest.Deployment, *servertest.Copy, *http.Client) {}, notWaitingProblem},
 		{"a code not checked yet", func(t *testing.T, _ *servertest.Deployment, api *servertest.Copy, client *http.Client) {
 			startEnrollment(t, api, client, servertest.MemberPassword)
-		}, servertest.MemberPassword, notWaitingProblem, 0},
+		}, notWaitingProblem},
 		{"waiting in another browser", func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy, _ *http.Client) {
 			other, _ := signInAs(t, api, servertest.MemberEmail, "")
 			check(t, deployment, api, other)
-		}, servertest.MemberPassword, notWaitingProblem, 0},
+		}, notWaitingProblem},
 		{"too late", func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy, client *http.Client) {
 			check(t, deployment, api, client)
 			deployment.Clock.Advance(enrollmentLifetime)
-		}, servertest.MemberPassword, enrollmentExpiredProblem, 0},
+		}, enrollmentExpiredProblem},
 		{"on", func(t *testing.T, deployment *servertest.Deployment, api *servertest.Copy, client *http.Client) {
 			enrollTOTP(t, deployment, api, client, servertest.MemberPassword)
-		}, servertest.MemberPassword, alreadyOnProblem, 0},
+		}, alreadyOnProblem},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -695,11 +711,11 @@ func TestTOTPEnrollmentShowWaitingRefused(t *testing.T) {
 			before := accountRows(t, deployment.DB, member)
 
 			// When they ask for the codes that wait.
-			got := answerOf(t, client, totpRequest(t, api, waitingCodesPath, "password", c.password))
+			got := answerOf(t, client, totpRequest(t, api, waitingCodesPath, "password", servertest.MemberPassword))
 
 			// Then the answer says why not, and nothing changed.
 			assertProblem(t, c.problem, got)
-			assertOnlyCounted(t, deployment, member, before, signInAttempts, c.counted)
+			assert.Equal(t, before, accountRows(t, deployment.DB, member))
 		})
 	}
 }

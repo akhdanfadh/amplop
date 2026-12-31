@@ -2203,14 +2203,13 @@ every feature of the area, for `server` to mount.
 - `gorules` holds amplop's own lint rules. Only the linter builds it
   (build tag `ruleguard`), so it is in no binary and in no component of
   `.go-arch-lint.yml`.
-- A feature uses another feature through its `*Service`, or through an
-  interface it declares: `emailverification`, `registration` and
-  `passwordreset` send through the `*systememail.Service` that
-  `identity.New` hands them, and `totp` checks a password through its own
-  `passwordVerifier`, which `identity.New` fills with the
-  `*session.Service`. A feature may import another's
-  plain rules directly: `registration` uses `account.ValidatePassword`
-  and `account.User`.
+- A feature uses another feature through its `*Service`, which the area's
+  `New` hands it: `emailverification`, `registration`, `passwordreset`, and
+  `recovery` send through the `*systememail.Service`. The one exception is
+  `session`, which checks codes through `totp`'s `*Verifier`
+  ([why](internal/identity/totp/README.md#why-the-code-check-is-a-type-of-its-own)).
+  A feature may import another's plain rules directly: `registration` uses
+  `account.ValidatePassword` and `account.User`.
 - `account` holds what the identity features share about one account:
   `User`, `Role`, the stored credentials and their check, and the
   password rule. `members`, `setup`, and `recovery` are features of their

@@ -61,11 +61,9 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 	// One budget for every feature that hashes, so it bounds the process.
 	budget := passwordhash.NewBudget(hashMemory) //nolint:forbidigo // The one budget of a running copy.
 
-	// These three are built in the one order they allow: totp/README.md says
-	// why.
 	verifier := totp.NewVerifier(db, keys, budget, now, logger)
 	sessions := session.New(db, account.New(db, budget), verifier, now, logger)
-	twoFactor := totp.New(db, sessions, verifier, keys, budget, now)
+	twoFactor := totp.New(db, verifier, keys, budget, now)
 	systemMail := systememail.New(db, keys, sender, publicURL, now, logger)
 	setups := setup.New(db, sessions, budget, setupToken, now)
 	// One service per feature serves both the API and the jobs. Email

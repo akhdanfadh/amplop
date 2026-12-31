@@ -43,8 +43,13 @@ func registerStartTOTPEnrollment(api *httpapi.API, handler totpHandler) {
 }
 
 func (h totpHandler) handleStartTOTPEnrollment(ctx context.Context, in *passwordProofInput) (*httpapi.Output[totpEnrollment], error) {
+	// Check the password before any secret is made or shown: a session cookie
+	// alone must not reveal or add an authenticator.
+	if err := verifyPasswordProof(ctx, h.sessions, in.Body.Password.Text, in.addr); err != nil {
+		return nil, err
+	}
 	current := currentFrom(ctx)
-	started, err := h.service.StartEnrollment(ctx, current.Identity.User, current.Session.ID(), in.Body.Password.Text, in.addr)
+	started, err := h.service.StartEnrollment(ctx, current.Identity.User, current.Session.ID())
 	if err != nil {
 		return nil, totpEnrollmentProblem(err)
 	}
@@ -63,8 +68,8 @@ func startTOTPEnrollmentResponses(api *httpapi.API) map[string]*huma.Response {
 	return responses
 }
 
-// totpEnrollmentProblem maps enrollment's expected failures, then the password
-// check's.
+// totpEnrollmentProblem maps enrollment's expected failures, or returns err
+// unchanged.
 func totpEnrollmentProblem(err error) error {
 	switch {
 	// The account was deleted or deactivated after its session was checked.
@@ -81,7 +86,7 @@ func totpEnrollmentProblem(err error) error {
 	case errors.Is(err, totp.ErrNotWaiting):
 		return notWaitingProblem()
 	}
-	return passwordProblem(err)
+	return err
 }
 
 func registerCancelTOTPEnrollment(api *httpapi.API, handler totpHandler) {
@@ -244,8 +249,12 @@ func registerShowWaitingTOTPBackupCodes(api *httpapi.API, handler totpHandler) {
 }
 
 func (h totpHandler) handleShowWaitingTOTPBackupCodes(ctx context.Context, in *passwordProofInput) (*httpapi.Output[waitingBackupCodes], error) {
+	// Check the password before showing codes, as for the enrollment secret.
+	if err := verifyPasswordProof(ctx, h.sessions, in.Body.Password.Text, in.addr); err != nil {
+		return nil, err
+	}
 	current := currentFrom(ctx)
-	codes, err := h.service.ShowWaitingCodes(ctx, current.Identity.User, current.Session.ID(), in.Body.Password.Text, in.addr)
+	codes, err := h.service.ShowWaitingCodes(ctx, current.Identity.User.ID, current.Session.ID())
 	if err != nil {
 		return nil, totpEnrollmentProblem(err)
 	}

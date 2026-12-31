@@ -3,7 +3,6 @@ package totp
 import (
 	"context"
 	"errors"
-	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -121,21 +120,16 @@ type Status struct {
 	Offered bool
 }
 
-// StartEnrollment checks user's password, then starts an enrollment for the
+// StartEnrollment starts an enrollment of user's authenticator for the
 // session with sessionID, or continues the unfinished one that session
 // started by returning its secret again. An expired enrollment, or another
 // session's, is replaced, with the codes that waited for it. It returns
-// [ErrCodeChecked] once the enrollment's code was checked, [ErrAlreadyOn] for
-// a confirmed factor, and the password check's errors. A new enrollment
-// clears the member's counted code attempts; continuing one keeps them.
-func (s *Service) StartEnrollment(ctx context.Context, user account.User, sessionID uuid.UUID, password sensitive.Text, addr netip.Addr) (Started, error) {
-	// 1. Check the password before any secret is made or shown: a session
-	// cookie alone must not reveal or add an authenticator.
-	if err := s.passwords.VerifyPassword(ctx, user, password, addr); err != nil {
-		return Started{}, err
-	}
-
-	// 2. Create and seal a secret before storage takes its lock, in case
+// [ErrCodeChecked] once the enrollment's code was checked, and [ErrAlreadyOn]
+// for a confirmed factor. A new enrollment clears the member's counted code
+// attempts; continuing one keeps them. It trusts its caller to have checked
+// user's password.
+func (s *Service) StartEnrollment(ctx context.Context, user account.User, sessionID uuid.UUID) (Started, error) {
+	// 1. Create and seal a secret before storage takes its lock, in case
 	// there is no enrollment to continue.
 	fresh, err := newEnrollment(user.Email)
 	if err != nil {
@@ -144,7 +138,7 @@ func (s *Service) StartEnrollment(ctx context.Context, user account.User, sessio
 	owner := secretOwner(user.ID)
 	sealed := s.keys.Seal(fresh.secret, owner)
 
-	// 3. Under the member's lock, continue a live enrollment or save the new one.
+	// 2. Under the member's lock, continue a live enrollment or save the new one.
 	var started Started
 	err = s.storage.UpdateTOTP(ctx, user.ID, func(current Record) (Change, error) {
 		now := s.now()
@@ -249,12 +243,12 @@ func (s *Service) VerifyEnrollmentCode(ctx context.Context, userID memberid.ID, 
 	return set.codes(expiresAt), nil
 }
 
-// ShowWaitingCodes checks user's password, then returns the waiting backup
-// codes of the unfinished enrollment that the session with sessionID started
-// again, with a fresh one-time token, which replaces the earlier one. It
+// ShowWaitingCodes returns again the waiting backup codes of the unfinished
+// enrollment that the session with sessionID started for the member with
+// userID, with a fresh one-time token, which replaces the earlier one. It
 // returns [ErrAlreadyOn] once two-factor is on, [ErrEnrollmentExpired] for an
-// expired enrollment, [ErrNotWaiting] when no live set waits for this session,
-// and the password check's errors.
+// expired enrollment, and [ErrNotWaiting] when no live set waits for this
+// session. It trusts its caller to have checked the member's password.
 //
 // DESIGN: only an enrollment's codes are shown again, and only to the session
 // that started it, which was shown its secret too. Once two-factor is on, new
@@ -262,17 +256,12 @@ func (s *Service) VerifyEnrollmentCode(ctx context.Context, userID memberid.ID, 
 // proved the authenticator: showing them behind the password alone would let
 // someone with a stolen session cookie and password take over the backup
 // codes.
-func (s *Service) ShowWaitingCodes(ctx context.Context, user account.User, sessionID uuid.UUID, password sensitive.Text, addr netip.Addr) (Codes, error) {
-	// 1. Check the password before showing codes, as for the enrollment secret.
-	if err := s.passwords.VerifyPassword(ctx, user, password, addr); err != nil {
-		return Codes{}, err
-	}
-
+func (s *Service) ShowWaitingCodes(ctx context.Context, userID memberid.ID, sessionID uuid.UUID) (Codes, error) {
 	token, tokenHash := randomsecret.New()
 	var codes []sensitive.Text
 	var expiresAt time.Time
-	err := s.storage.UpdateTOTP(ctx, user.ID, func(current Record) (Change, error) {
-		// 2. Under the member's lock, refuse a confirmed factor, an expired
+	err := s.storage.UpdateTOTP(ctx, userID, func(current Record) (Change, error) {
+		// Under the member's lock, refuse a confirmed factor, an expired
 		// enrollment, or a set that ended.
 		now := s.now()
 		switch stateFor(current.Factor, sessionID, now) {
@@ -288,8 +277,8 @@ func (s *Service) ShowWaitingCodes(ctx context.Context, user account.User, sessi
 			return Change{}, err
 		}
 
-		// 3. Decrypt the display copy and replace the token.
-		plaintext, err := s.keys.Open(waiting.Copy, codesOwner(user.ID))
+		// Decrypt the display copy and replace the token.
+		plaintext, err := s.keys.Open(waiting.Copy, codesOwner(userID))
 		if err != nil {
 			return Change{}, err
 		}

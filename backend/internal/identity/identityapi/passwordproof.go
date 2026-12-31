@@ -1,6 +1,7 @@
 package identityapi
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/netip"
@@ -11,6 +12,7 @@ import (
 	"amplop/internal/identity/account"
 	"amplop/internal/identity/session"
 	"amplop/internal/infra/httpapi"
+	"amplop/internal/util/sensitive"
 )
 
 const invalidPasswordType = httpapi.ProblemPrefix + "invalid-password"
@@ -47,6 +49,22 @@ func passwordProofResponses(responses map[string]*huma.Response) {
 	throttled := responses[strconv.Itoa(http.StatusTooManyRequests)]
 	throttled.Description = "Too many recent wrong passwords for this account from this address."
 	throttled.Content[httpapi.ProblemContentType].Example = throttleProblem(session.ErrThrottled)
+}
+
+// verifyPasswordProof checks password, sent from addr, as the current
+// password of the caller's account. It returns a failure as
+// [passwordProblem] maps it, an unexpected one unchanged. An operation that
+// asks for the password calls it before its service, which trusts that it did.
+func verifyPasswordProof(ctx context.Context, sessions *session.Service, password sensitive.Text, addr netip.Addr) error {
+	// No account's password is empty, so an empty one is refused before it is
+	// hashed or counted.
+	if password.IsZero() {
+		return passwordProblem(account.ErrInvalidCredentials)
+	}
+	if err := sessions.VerifyPassword(ctx, currentFrom(ctx).Identity.User, password, addr); err != nil {
+		return passwordProblem(err)
+	}
+	return nil
 }
 
 // passwordProblem maps the password check's failures, or returns err
