@@ -31,8 +31,9 @@ const recipientSchema = SystemEmailTestMessageRecipient.extend({
  * TestMessageForm sends a test message with the saved settings, absent
  * while none are saved. recipient is the address to start with. editing
  * says the settings form is open: the test waits, since it would test the
- * saved settings, not the ones shown. savedAt is when a save last may have
- * replaced the settings, in milliseconds, which hides an older result.
+ * saved settings, not the ones shown. writtenAt is when a save last may have
+ * replaced the settings, in milliseconds by the browser's clock, which hides
+ * an older result.
  * sendRequests counts the times "Save and send test" asked for a test:
  * each new count sends one, as pressing Send test message would. onSend runs
  * as either sends one.
@@ -41,14 +42,14 @@ export function TestMessageForm({
   settings,
   recipient,
   editing,
-  savedAt,
+  writtenAt,
   sendRequests,
   onSend,
 }: {
   settings: SystemEmailSettings | undefined;
   recipient: string;
   editing: boolean;
-  savedAt: number;
+  writtenAt: number;
   sendRequests: number;
   onSend: () => void;
 }): ReactElement {
@@ -75,7 +76,7 @@ export function TestMessageForm({
     },
   });
   // A result describes the settings it tested, so a later save hides it.
-  const current = send.submittedAt > savedAt;
+  const current = send.submittedAt > writtenAt;
   const result =
     current && send.data && send.variables
       ? { ...send.data.data, recipient: send.variables.data.recipient }
