@@ -8,6 +8,7 @@ import { SaveMaintenanceBody, type CurrentSession } from "@/api/generated/model"
 import { endKeptSignedOut } from "@/api/session-end";
 import type { ChoiceText } from "@/components/choice-dialog";
 import { useUnsentWork } from "@/components/leave-warning";
+import { wrongPassword, wrongPasswordText } from "@/features/identity/test/helpers";
 import { appRouter } from "@/test/app-router";
 import { holdClosing } from "@/test/hold-closing";
 import {
@@ -24,7 +25,6 @@ import { twoFrames } from "@/test/wait";
 
 const noContent = 204;
 const unauthorized = 401;
-const unprocessable = 422;
 const fault = 500;
 
 const address = "/settings/restore-notice";
@@ -42,11 +42,7 @@ function restoredServer(): Server {
     data({ underMaintenance: server.session?.underMaintenance ?? false }),
   );
   server.on("PUT", maintenancePath, ({ body }) => {
-    if (SaveMaintenanceBody.parse(body).currentPassword !== password)
-      return problem(unprocessable, "/api/v0/problems/invalid-password", {
-        detail: "Enter your current password.",
-        errors: [{ location: "body.currentPassword", message: "Enter your current password." }],
-      });
+    if (SaveMaintenanceBody.parse(body).currentPassword !== password) return wrongPassword();
     server.session = adminSession;
     return new Response(null, { status: noContent });
   });
@@ -196,7 +192,7 @@ describe("Restored from a backup", () => {
     // Given
     await open(restoredServer());
     await send("a wrong password");
-    const wrong = dialog().getByText("Enter your current password.");
+    const wrong = dialog().getByText(wrongPasswordText);
     await expect.element(wrong).toBeVisible();
     await expect.element(field()).toHaveAttribute("aria-invalid", "true");
     await userEvent.click(dialog().getByRole("button", { name: "Cancel" }));
@@ -216,7 +212,7 @@ describe("Restored from a backup", () => {
       typed: "a wrong password",
       how: "it was refused and cancelled",
       leave: async () => {
-        await expect.element(dialog().getByText("Enter your current password.")).toBeVisible();
+        await expect.element(dialog().getByText(wrongPasswordText)).toBeVisible();
         await userEvent.click(dialog().getByRole("button", { name: "Cancel" }));
       },
     },

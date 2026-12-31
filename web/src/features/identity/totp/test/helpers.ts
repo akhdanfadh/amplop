@@ -7,15 +7,15 @@ import type {
   TotpStatus,
   WaitingBackupCodes,
 } from "@/api/generated/model";
+import { wrongPassword } from "@/features/identity/test/helpers";
 import type { appRouter } from "@/test/app-router";
-import { data, fakeServer, memberSession, problem, type Server } from "@/test/server";
+import { data, fakeServer, memberSession, type Server } from "@/test/server";
 
 // What the tests of two-factor authentication's pages share: a fake server
 // that keeps a two-factor status as amplop's does, and the setup's steps.
 
 const created = 201;
 const noContent = 204;
-const unprocessable = 422;
 
 /**
  * The member's password, which starts a setup.
@@ -151,11 +151,7 @@ export function totpApi(totp: TotpStatus, role: CurrentSession["role"] = "member
       !(typeof body === "object" && body !== null && "currentPassword" in body) ||
       body.currentPassword !== password
     )
-      return problem(unprocessable, "/api/v0/problems/invalid-password", {
-        title: "Incorrect password",
-        detail: "Enter your current password.",
-        errors: [{ location: "body.currentPassword", message: "Enter your current password." }],
-      });
+      return wrongPassword();
     api.totp = {
       status: "pending",
       backupCodesLeft: 0,

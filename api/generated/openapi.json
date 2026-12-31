@@ -6832,11 +6832,11 @@
                       "type": "/api/v0/problems/invalid-password",
                       "status": 422,
                       "title": "Incorrect password",
-                      "detail": "Enter your current password.",
+                      "detail": "The password is incorrect. Enter the one you sign in with.",
                       "errors": [
                         {
                           "location": "body.currentPassword",
-                          "message": "Enter your current password."
+                          "message": "The password is incorrect. Enter the one you sign in with."
                         }
                       ]
                     }
@@ -12072,11 +12072,11 @@
                       "type": "/api/v0/problems/invalid-password",
                       "status": 422,
                       "title": "Incorrect password",
-                      "detail": "Enter your current password.",
+                      "detail": "The password is incorrect. Enter the one you sign in with.",
                       "errors": [
                         {
                           "location": "body.currentPassword",
-                          "message": "Enter your current password."
+                          "message": "The password is incorrect. Enter the one you sign in with."
                         }
                       ]
                     }
@@ -12638,11 +12638,11 @@
                       "type": "/api/v0/problems/invalid-password",
                       "status": 422,
                       "title": "Incorrect password",
-                      "detail": "Enter your current password.",
+                      "detail": "The password is incorrect. Enter the one you sign in with.",
                       "errors": [
                         {
                           "location": "body.currentPassword",
-                          "message": "Enter your current password."
+                          "message": "The password is incorrect. Enter the one you sign in with."
                         }
                       ]
                     }

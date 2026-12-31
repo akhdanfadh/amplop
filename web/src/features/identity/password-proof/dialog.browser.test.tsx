@@ -2,15 +2,15 @@ import { useState, type ReactElement } from "react";
 import { describe, expect, it, onTestFinished } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser/context";
 import { useStartTOTPEnrollment } from "@/api/generated/amplop";
+import { wrongPassword, wrongPasswordText } from "@/features/identity/test/helpers";
 import { androidBack } from "@/test/android-back";
 import { holdClosing } from "@/test/hold-closing";
 import { testQueryClient } from "@/test/query-client";
 import { renderWithQueries } from "@/test/render-with-queries";
-import { data, fakeServer, held, memberSession, problem, type Server } from "@/test/server";
+import { data, fakeServer, held, memberSession, type Server } from "@/test/server";
 import { PasswordDialog } from "./dialog";
 
 const created = 201;
-const unprocessable = 422;
 const operation = "/api/v0/totp";
 const answer = { secret: "JBSWY3DPEHPK3PXP", uri: "otpauth://totp/amplop" };
 
@@ -53,7 +53,7 @@ function Safe(): ReactElement {
 const dialog = () => page.getByRole("dialog");
 const field = () => page.getByLabelText("Your amplop password", { exact: true });
 const inDialog = (name: string) => dialog().getByRole("button", { name, exact: true });
-const wrong = () => dialog().getByText("Enter your current password.");
+const wrong = () => dialog().getByText(wrongPasswordText);
 
 /**
  * show opens the dialog over a server that takes any password. client is the
@@ -82,12 +82,7 @@ async function show(client = testQueryClient()): Promise<{
  * says so and can be closed again.
  */
 async function sendWrong(server: Server): Promise<void> {
-  server.once("POST", operation, () =>
-    problem(unprocessable, "/api/v0/problems/invalid-password", {
-      detail: "Enter your current password.",
-      errors: [{ location: "body.currentPassword", message: "Enter your current password." }],
-    }),
-  );
+  server.once("POST", operation, wrongPassword);
   await userEvent.fill(field(), "a wrong password");
   await userEvent.keyboard("{Enter}");
   await expect.element(wrong()).toBeVisible();

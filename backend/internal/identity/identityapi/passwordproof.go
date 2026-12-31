@@ -19,7 +19,7 @@ const invalidPasswordType = httpapi.ProblemPrefix + "invalid-password"
 
 // invalidPasswordMessage is both the detail and the field message, so a form
 // that shows only the field loses nothing.
-const invalidPasswordMessage = "Enter your current password."
+const invalidPasswordMessage = "The password is incorrect. Enter the one you sign in with."
 
 // passwordProof is a body carrying the account's current password.
 type passwordProof struct {
