@@ -1221,6 +1221,8 @@ describe("an ended session", () => {
       if (menu) await userEvent.click(page.getByRole("button", { name: menu }));
       const button = page.getByRole("button", { name: signOut, exact: true });
       await expect.element(button).toBeEnabled();
+      // A read still on its way would notice the end by itself.
+      await expect.poll(() => router.options.context.queryClient.isFetching()).toBe(0);
       api.signedOut = true;
 
       // When the member signs out.
