@@ -38,6 +38,7 @@ var passwordProofRows = map[string]passwordProofRow{
 	"deactivateMember":           {asks: map[string]any{}, target: templateMember},
 	"reactivateMember":           {asks: map[string]any{}, target: templateMember},
 	"saveMaintenance":            {asks: map[string]any{"underMaintenance": true}},
+	"saveMaintenanceSettings":    {reason: "only the end of maintenance carries out the saved choice, and that asks"},
 	"saveRegistrationSettings":   {asks: map[string]any{"open": true}, bodyDecides: true},
 	"saveSystemEmail":            {asks: noMailServer()},
 	"sendSystemEmailTestMessage": {reason: "a passed test ends a pause of registration, which an administrator opened"},

@@ -10,18 +10,19 @@ import (
 )
 
 const lockMaintenance = `-- name: LockMaintenance :one
-SELECT active, reason FROM maintenance FOR UPDATE
+SELECT active, reason, keep_passwords FROM maintenance FOR UPDATE
 `
 
 type LockMaintenanceRow struct {
-	Active bool
-	Reason *string
+	Active        bool
+	Reason        *string
+	KeepPasswords bool
 }
 
 func (q *Queries) LockMaintenance(ctx context.Context) (LockMaintenanceRow, error) {
 	row := q.db.QueryRow(ctx, lockMaintenance)
 	var i LockMaintenanceRow
-	err := row.Scan(&i.Active, &i.Reason)
+	err := row.Scan(&i.Active, &i.Reason, &i.KeepPasswords)
 	return i, err
 }
 
@@ -41,16 +42,36 @@ func (q *Queries) ReadMaintenance(ctx context.Context) (ReadMaintenanceRow, erro
 	return i, err
 }
 
+const readMaintenanceRow = `-- name: ReadMaintenanceRow :one
+SELECT active, reason, keep_passwords FROM maintenance
+`
+
+type ReadMaintenanceRowRow struct {
+	Active        bool
+	Reason        *string
+	KeepPasswords bool
+}
+
+// The whole row, for what an end depends on. ReadMaintenance stays small,
+// since every tab that waits out maintenance asks it.
+func (q *Queries) ReadMaintenanceRow(ctx context.Context) (ReadMaintenanceRowRow, error) {
+	row := q.db.QueryRow(ctx, readMaintenanceRow)
+	var i ReadMaintenanceRowRow
+	err := row.Scan(&i.Active, &i.Reason, &i.KeepPasswords)
+	return i, err
+}
+
 const saveMaintenance = `-- name: SaveMaintenance :exec
-UPDATE maintenance SET active = $1, reason = $2
+UPDATE maintenance SET active = $1, reason = $2, keep_passwords = $3
 `
 
 type SaveMaintenanceParams struct {
-	Active bool
-	Reason *string
+	Active        bool
+	Reason        *string
+	KeepPasswords bool
 }
 
 func (q *Queries) SaveMaintenance(ctx context.Context, arg SaveMaintenanceParams) error {
-	_, err := q.db.Exec(ctx, saveMaintenance, arg.Active, arg.Reason)
+	_, err := q.db.Exec(ctx, saveMaintenance, arg.Active, arg.Reason, arg.KeepPasswords)
 	return err
 }

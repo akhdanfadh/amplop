@@ -3,6 +3,7 @@ package identitystore
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -11,6 +12,15 @@ import (
 	"amplop/internal/identity/util/passwordhash"
 	"amplop/internal/util/memberid"
 )
+
+// ReadRefusalFacts implements [session.Storage.ReadRefusalFacts].
+func (db *DB) ReadRefusalFacts(ctx context.Context, since time.Time) (session.RefusalFacts, error) {
+	row, err := sqlc.New(db.pool).ReadMaintenanceAndUserExpiry(ctx, &since)
+	if err != nil {
+		return session.RefusalFacts{}, fmt.Errorf("read maintenance and recent expiries: %w", err)
+	}
+	return session.RefusalFacts{UnderMaintenance: row.Active, RecentlyExpired: row.RecentlyExpired}, nil
+}
 
 // StartSignIn implements [session.Storage.StartSignIn].
 func (db *DB) StartSignIn(ctx context.Context, userID memberid.ID, update func(session.SignInState) (session.SignInChange, error)) (int, error) {
@@ -25,9 +35,9 @@ func (db *DB) StartSignIn(ctx context.Context, userID memberid.ID, update func(s
 			return err
 		}
 
-		// 2. Read the password hash and the factor as the lock holds them, and
-		// let update decide.
-		hash, err := queries.ReadUserPasswordHash(ctx, userID.Int64())
+		// 2. Read the password hash, its expiry, and the factor as the lock holds
+		// them, and let update decide.
+		password, err := queries.ReadUserPasswordHash(ctx, userID.Int64())
 		if err != nil {
 			return fmt.Errorf("read password hash: %w", err)
 		}
@@ -41,7 +51,8 @@ func (db *DB) StartSignIn(ctx context.Context, userID memberid.ID, update func(s
 			return fmt.Errorf("read maintenance: %w", err)
 		}
 		next, err := update(session.SignInState{
-			PasswordHash: passwordhash.From(hash), Role: user.Role, Factor: factor, Deactivated: user.DeactivatedAt != nil,
+			PasswordHash: passwordhash.From(password.PasswordHash), PasswordExpired: password.PasswordExpiredAt != nil,
+			Role: user.Role, Factor: factor, Deactivated: user.DeactivatedAt != nil,
 			UnderMaintenance: row.Active,
 		})
 		if err != nil {

@@ -10,6 +10,29 @@ import (
 	"time"
 )
 
+const expireAdminUserPasswordsWithoutTOTP = `-- name: ExpireAdminUserPasswordsWithoutTOTP :exec
+UPDATE users SET password_expired_at = $1
+WHERE role = 'admin' AND NOT EXISTS (
+    SELECT FROM user_totp WHERE user_totp.user_id = users.id AND user_totp.confirmed_at IS NOT NULL)
+`
+
+// An administrator can sign in during maintenance, and without a confirmed
+// factor the restored password would be enough.
+func (q *Queries) ExpireAdminUserPasswordsWithoutTOTP(ctx context.Context, expiredAt *time.Time) error {
+	_, err := q.db.Exec(ctx, expireAdminUserPasswordsWithoutTOTP, expiredAt)
+	return err
+}
+
+const expireMemberUserPasswords = `-- name: ExpireMemberUserPasswords :exec
+UPDATE users SET password_expired_at = $1 WHERE role = 'member'
+`
+
+// Every member's, deactivated ones included: they may be reactivated later.
+func (q *Queries) ExpireMemberUserPasswords(ctx context.Context, expiredAt *time.Time) error {
+	_, err := q.db.Exec(ctx, expireMemberUserPasswords, expiredAt)
+	return err
+}
+
 const hasAdminUser = `-- name: HasAdminUser :one
 SELECT EXISTS (SELECT 1 FROM users WHERE role = 'admin')
 `
@@ -175,16 +198,44 @@ func (q *Queries) ReadUserID(ctx context.Context, email string) (int64, error) {
 }
 
 const readUserPasswordHash = `-- name: ReadUserPasswordHash :one
-SELECT password_hash FROM users WHERE id = $1
+SELECT password_hash, password_expired_at FROM users WHERE id = $1
 `
 
-// The account's password hash. Run after LockUser, as its own statement,
-// so it reads the row as the lock holds it.
-func (q *Queries) ReadUserPasswordHash(ctx context.Context, userID int64) (string, error) {
+type ReadUserPasswordHashRow struct {
+	PasswordHash      string
+	PasswordExpiredAt *time.Time
+}
+
+// The account's password hash, and when it expired, NULL while it has not.
+// Run after LockUser, as its own statement, so it reads the row as the lock
+// holds it.
+func (q *Queries) ReadUserPasswordHash(ctx context.Context, userID int64) (ReadUserPasswordHashRow, error) {
 	row := q.db.QueryRow(ctx, readUserPasswordHash, userID)
-	var password_hash string
-	err := row.Scan(&password_hash)
-	return password_hash, err
+	var i ReadUserPasswordHashRow
+	err := row.Scan(&i.PasswordHash, &i.PasswordExpiredAt)
+	return i, err
+}
+
+const readUserPasswordStakes = `-- name: ReadUserPasswordStakes :one
+SELECT
+    EXISTS (SELECT FROM users WHERE role = 'member') AS has_members,
+    EXISTS (SELECT FROM users WHERE role = 'member' AND deactivated_at IS NULL) AS has_active_members,
+    EXISTS (SELECT FROM users WHERE role = 'admin' AND password_expired_at IS NOT NULL) AS admin_expired
+`
+
+type ReadUserPasswordStakesRow struct {
+	HasMembers       bool
+	HasActiveMembers bool
+	AdminExpired     bool
+}
+
+// Whose passwords an end of maintenance decides on, and whether the restore
+// stopped an administrator's, which the end only reports.
+func (q *Queries) ReadUserPasswordStakes(ctx context.Context) (ReadUserPasswordStakesRow, error) {
+	row := q.db.QueryRow(ctx, readUserPasswordStakes)
+	var i ReadUserPasswordStakesRow
+	err := row.Scan(&i.HasMembers, &i.HasActiveMembers, &i.AdminExpired)
+	return i, err
 }
 
 const readUserTOTPOfferStoppedAt = `-- name: ReadUserTOTPOfferStoppedAt :one
@@ -229,7 +280,7 @@ func (q *Queries) UpdateUserEmailVerifiedAt(ctx context.Context, arg UpdateUserE
 }
 
 const updateUserPassword = `-- name: UpdateUserPassword :exec
-UPDATE users SET password_hash = $1 WHERE id = $2
+UPDATE users SET password_hash = $1, password_expired_at = NULL WHERE id = $2
 `
 
 type UpdateUserPasswordParams struct {
@@ -237,6 +288,7 @@ type UpdateUserPasswordParams struct {
 	UserID       int64
 }
 
+// A new password has not expired.
 func (q *Queries) UpdateUserPassword(ctx context.Context, arg UpdateUserPasswordParams) error {
 	_, err := q.db.Exec(ctx, updateUserPassword, arg.PasswordHash, arg.UserID)
 	return err

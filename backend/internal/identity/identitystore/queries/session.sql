@@ -87,8 +87,9 @@ RETURNING token_hash, user_id, created_at, last_used_at, expires_at, user_agent,
 -- The session with its account, whether the account's email is verified, and
 -- whether and why amplop is under maintenance, read as one snapshot. An expired
 -- row is returned too: the rules in Go decide what a row's times mean, and what
--- the account may do with it under maintenance. A deactivated account's session
--- identifies no one.
+-- the account may do with it under maintenance. A session identifies no one
+-- when its account is deactivated or its password has expired: a copy that had
+-- not stopped at a restore may have saved one.
 SELECT sessions.token_hash, sessions.user_id, sessions.created_at, sessions.last_used_at,
     sessions.expires_at, sessions.user_agent, sessions.signed_in_from, sessions.id,
     users.email, users.role,
@@ -98,7 +99,7 @@ SELECT sessions.token_hash, sessions.user_id, sessions.created_at, sessions.last
 FROM transient.sessions
 JOIN users ON users.id = sessions.user_id
 CROSS JOIN maintenance
-WHERE sessions.token_hash = @token_hash AND users.deactivated_at IS NULL;
+WHERE sessions.token_hash = @token_hash AND users.deactivated_at IS NULL AND users.password_expired_at IS NULL;
 
 -- name: InsertSignInChallenge :exec
 INSERT INTO transient.sign_in_challenges (token_hash, user_id, expires_at)
@@ -143,3 +144,10 @@ DELETE FROM transient.sign_in_challenges WHERE token_hash IN (
 
 -- name: DeleteUserSignInChallenges :execrows
 DELETE FROM transient.sign_in_challenges WHERE user_id = @user_id;
+
+-- name: ReadMaintenanceAndUserExpiry :one
+-- What decides the reason a refused sign-in gives. It names no account, so it
+-- answers the same for every email.
+SELECT active, EXISTS (
+    SELECT FROM users WHERE deactivated_at IS NULL AND password_expired_at > @since) AS recently_expired
+FROM maintenance;

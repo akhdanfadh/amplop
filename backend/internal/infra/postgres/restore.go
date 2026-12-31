@@ -73,6 +73,12 @@ func Generation(ctx context.Context, pool *pgxpool.Pool) (uuid.UUID, error) {
 	return sqlc.New(pool).GetDatabaseGeneration(ctx)
 }
 
+// LastRestore returns when the last restore that [Migrate] has handled was
+// recorded, or nil when there was none. It reads on db.
+func LastRestore(ctx context.Context, db sqlc.DBTX) (*time.Time, error) {
+	return sqlc.New(db).GetLastRestore(ctx)
+}
+
 // prepareRestored prepares the database of pool for use after a recorded
 // restore, and logs that to logger. It cancels the job runs each area's
 // steps name, then settles every other pending one ([settlePending]). Then,
@@ -139,7 +145,7 @@ func prepareRestored(ctx context.Context, pool *pgxpool.Pool, steps []RestoreSte
 			if step.Rows == nil {
 				continue
 			}
-			if err := runRows(ctx, tx, jobs, step, Restore{Generation: generation, DataAsOf: dataAsOf}); err != nil {
+			if err := runRows(ctx, tx, jobs, step, Restore{Generation: generation, RestoredAt: restoredAt, DataAsOf: dataAsOf}); err != nil {
 				return err
 			}
 		}
@@ -204,6 +210,8 @@ type Restore struct {
 	// adds saves it, which says for which restore the step was done
 	// ([RestoreSteps]).
 	Generation uuid.UUID
+	// RestoredAt is when the restore was recorded.
+	RestoredAt time.Time
 	// DataAsOf is when, in UTC, the newest job run in the data was saved: at
 	// the backup or before it, unless a copy ran on the restored data before the
 	// restore was recorded. It is nil when the data holds no run.

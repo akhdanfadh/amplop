@@ -32,10 +32,13 @@ func startMaintenance(t *testing.T, deployment *servertest.Deployment) {
 // startRestoreMaintenance puts the deployment under a restore's maintenance
 // straight in its database, while a copy runs: a recorded restore, which
 // [TestMaintenanceAfterRestore] holds, needs every copy stopped and signs
-// everyone out.
+// everyone out. No test message has passed since, so its end is refused while
+// a member's password would expire; [passTestSinceRestore] passes one.
 func startRestoreMaintenance(t *testing.T, deployment *servertest.Deployment) {
 	t.Helper()
 	_, err := deployment.DB.Exec(t.Context(), "UPDATE maintenance SET active = true, reason = 'restore'")
+	require.NoError(t, err)
+	_, err = deployment.DB.Exec(t.Context(), "UPDATE database_generation SET restored_at = $1", deployment.Clock.Now())
 	require.NoError(t, err)
 }
 
@@ -155,6 +158,7 @@ func TestMaintenanceAfterRestore(t *testing.T) {
 	deployment := servertest.NewDeployment(t, servertest.Options{})
 	api := restoreBackup(t, deployment, deployment.StartCopy(t, servertest.CopyOptions{}), true)
 	require.True(t, underMaintenance(t, api))
+	keepPasswords(t, deployment)
 	_, err := deployment.EndMaintenance(t)
 	require.NoError(t, err)
 	require.False(t, underMaintenance(t, api))
@@ -171,7 +175,8 @@ func TestMaintenanceAfterRestore(t *testing.T) {
 	admin := signInAdmin(t, deployment, api)
 	assert.Equal(t, sessionMaintenance{UnderMaintenance: true, Reason: "restore"}, readSessionMaintenance(t, api, admin))
 
-	// And once they ended it, the member does too.
+	// And once they ended it, with passwords kept, the member does too.
+	keepPasswords(t, deployment)
 	status, body = sendRequest(t, admin, maintenanceSave(t, api, endBody(t, servertest.AdminPassword)))
 	require.Equal(t, http.StatusNoContent, status, "body: %s", body)
 	assert.False(t, underMaintenance(t, api))
@@ -720,14 +725,17 @@ func TestMaintenanceEndRollsBack(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ name, trigger, logged string }{
 		{"state not saved", "CREATE TRIGGER refuse_write BEFORE UPDATE ON maintenance FOR EACH ROW EXECUTE FUNCTION refuse_write()", "save maintenance: "},
-		{"event not recorded", "CREATE TRIGGER refuse_write BEFORE INSERT ON audit_events FOR EACH ROW EXECUTE FUNCTION refuse_write()", "record maintenance: "},
+		{"event not recorded", "CREATE TRIGGER refuse_write BEFORE INSERT ON audit_events FOR EACH ROW EXECUTE FUNCTION refuse_write()", "record maintenance-ended: "},
+		{"expiry not recorded", "CREATE TRIGGER refuse_write BEFORE INSERT ON audit_events FOR EACH ROW WHEN (NEW.action = 'member-passwords-expired') EXECUTE FUNCTION refuse_write()", "record the expiry of members' passwords: "},
+		{"passwords not expired", "CREATE TRIGGER refuse_write BEFORE UPDATE ON users FOR EACH ROW EXECUTE FUNCTION refuse_write()", "expire members' passwords: "},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			// Given a database that refuses the write.
 			deployment := servertest.NewDeployment(t, servertest.Options{})
 			api := deployment.StartCopy(t, servertest.CopyOptions{})
-			startMaintenance(t, deployment)
+			startRestoreMaintenance(t, deployment)
+			passTestSinceRestore(t, deployment, api)
 			_, err := deployment.DB.Exec(t.Context(), refuseWrites+c.trigger)
 			require.NoError(t, err)
 
@@ -740,40 +748,49 @@ func TestMaintenanceEndRollsBack(t *testing.T) {
 			assert.NotContains(t, string(body), "write refused", "the cause stays in the log")
 			assert.Contains(t, api.Logs(), c.logged)
 			assert.True(t, underMaintenance(t, api))
+			assert.Empty(t, expiredEmails(t, deployment))
 			assert.Empty(t, maintenanceEvents(t, deployment, maintenanceEnded))
 		})
 	}
 }
 
-// A start that can't put a restored database under maintenance fails with the
-// cause and serves nobody, and the restore stays recorded for the next start.
+// A start that can't put a restored database under maintenance, or can't stop
+// the password of an administrator without two-factor, fails with the cause and
+// serves nobody, and the restore stays recorded for the next start.
 func TestMaintenanceNotStarted(t *testing.T) {
 	t.Parallel()
-	// Given a recorded restore, whose database refuses to save maintenance.
-	deployment := servertest.NewDeployment(t, servertest.Options{})
-	deployment.Backup(t)(t)
-	recordRestore(t, deployment)
-	_, err := deployment.DB.Exec(t.Context(), refuseWrites+"CREATE TRIGGER refuse_write BEFORE UPDATE ON maintenance FOR EACH ROW EXECUTE FUNCTION refuse_write()")
-	require.NoError(t, err)
+	for _, table := range []string{"maintenance", "users"} {
+		t.Run(table, func(t *testing.T) {
+			t.Parallel()
+			// Given a recorded restore, whose database refuses to change table.
+			deployment := servertest.NewDeployment(t, servertest.Options{})
+			deployment.Backup(t)(t)
+			recordRestore(t, deployment)
+			_, err := deployment.DB.Exec(t.Context(), refuseWrites+"CREATE TRIGGER refuse_write BEFORE UPDATE ON "+table+" FOR EACH STATEMENT EXECUTE FUNCTION refuse_write()")
+			require.NoError(t, err)
 
-	// When
-	err = deployment.LaunchCopy(t, servertest.CopyOptions{}).WaitExit(t)
+			// When
+			err = deployment.LaunchCopy(t, servertest.CopyOptions{}).WaitExit(t)
 
-	// Then
-	require.ErrorContains(t, err, "prepare the restored database: ")
-	require.ErrorContains(t, err, "write refused")
-	assert.Equal(t, 1, savedRows(t, deployment, "SELECT count(*) FROM recorded_restore"))
+			// Then
+			require.ErrorContains(t, err, "prepare the restored database: ")
+			require.ErrorContains(t, err, "write refused")
+			assert.Equal(t, 1, savedRows(t, deployment, "SELECT count(*) FROM recorded_restore"))
+		})
+	}
 }
 
 // amplop end-maintenance ends a restore's maintenance beside a running copy,
-// asks nothing, and says so and what to check, and its event names nobody;
-// without maintenance it says that and changes nothing.
+// asks nothing, and its event names nobody; without maintenance it says that
+// and changes nothing. [TestEndMaintenancePasswords] holds what it says of
+// passwords.
 func TestEndMaintenance(t *testing.T) {
 	t.Parallel()
 	// Given amplop under maintenance after a restore.
 	deployment := servertest.NewDeployment(t, servertest.Options{})
 	api := deployment.StartCopy(t, servertest.CopyOptions{})
 	startRestoreMaintenance(t, deployment)
+	keepPasswords(t, deployment)
 	writers := noteWriters(t, deployment, "audit_events")
 
 	// When the operator ends it.
@@ -781,11 +798,7 @@ func TestEndMaintenance(t *testing.T) {
 
 	// Then
 	require.NoError(t, err)
-	assert.Equal(t, `Done. Maintenance has ended, and everyone can use amplop again.
-
-Members, registration, and system email are as they were when the backup
-was made: check them in the app.
-`, output)
+	assert.Contains(t, output, "check them in the app.\n")
 	assert.False(t, underMaintenance(t, api))
 	assert.Equal(t, []maintenanceEvent{{At: deployment.Clock.Now()}}, maintenanceEvents(t, deployment, maintenanceEnded))
 	assert.Equal(t, []string{"amplop end-maintenance"}, writers())
@@ -801,10 +814,12 @@ was made: check them in the app.
 // maintenance.
 func TestEndMaintenanceByHand(t *testing.T) {
 	t.Parallel()
-	// Given amplop under maintenance started by hand.
+	// Given amplop under maintenance started by hand, and an administrator whose
+	// password an earlier restore stopped, which this end says nothing of.
 	deployment := servertest.NewDeployment(t, servertest.Options{})
 	api := deployment.StartCopy(t, servertest.CopyOptions{})
 	startMaintenance(t, deployment)
+	expirePasswords(t, deployment, "admin")
 
 	// When the operator ends it.
 	output, err := deployment.EndMaintenance(t)

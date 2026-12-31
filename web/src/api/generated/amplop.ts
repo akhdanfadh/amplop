@@ -43,6 +43,7 @@ import {
   ResponseLabelResource,
   ResponseListedMembers,
   ResponseListedSessions,
+  ResponseMaintenanceSettings,
   ResponseMaintenanceState,
   ResponseMessageContent,
   ResponseNewConversationCount,
@@ -81,6 +82,7 @@ import type {
   ListConversationsParams,
   MessageEdits,
   NewCodeSession,
+  NewMaintenanceSettings,
   NewMaintenanceState,
   NewMember,
   NewOutgoingMessage,
@@ -2092,7 +2094,7 @@ export const getSaveMaintenanceUrl = () => {
 }
 
 /**
- * Starts or ends maintenance. During it only administrators can use amplop, and background work goes on; a member's session stays, and works again once maintenance ends. Each request checks the account's password, also one that changes nothing, and wrong passwords count toward the sign-in limits. A value that amplop is at already changes and records nothing, so a start leaves a restore's maintenance as it is. Each start and each end is recorded in the audit log.
+ * Starts or ends maintenance. During it only administrators can use amplop, and background work goes on; a member's session stays, and works again once maintenance ends. Each request checks the account's password, also one that changes nothing, and wrong passwords count toward the sign-in limits. A value that amplop is at already changes and records nothing, so a start leaves a restore's maintenance as it is. The end of a restore's maintenance also expires every member's password, unless keepPasswords is saved as true. Each start and each end is recorded in the audit log, and so is that passwords expired.
  * @summary Save Maintenance
  */
 export const saveMaintenance = async (newMaintenanceState: NewMaintenanceState, options?: Parameters<typeof transport>[1]): Promise<void> => {
@@ -2145,7 +2147,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SaveMaintenanceMutationVariables = {data: NewMaintenanceState}
 
     /**
- * Starts or ends maintenance. During it only administrators can use amplop, and background work goes on; a member's session stays, and works again once maintenance ends. Each request checks the account's password, also one that changes nothing, and wrong passwords count toward the sign-in limits. A value that amplop is at already changes and records nothing, so a start leaves a restore's maintenance as it is. Each start and each end is recorded in the audit log.
+ * Starts or ends maintenance. During it only administrators can use amplop, and background work goes on; a member's session stays, and works again once maintenance ends. Each request checks the account's password, also one that changes nothing, and wrong passwords count toward the sign-in limits. A value that amplop is at already changes and records nothing, so a start leaves a restore's maintenance as it is. The end of a restore's maintenance also expires every member's password, unless keepPasswords is saved as true. Each start and each end is recorded in the audit log, and so is that passwords expired.
  * @summary Save Maintenance
  */
 export const useSaveMaintenance = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,
@@ -2157,6 +2159,199 @@ export const useSaveMaintenance = <TError = ErrorType<InvalidRequestResponse | U
         TContext
       > => {
       return useMutation(getSaveMaintenanceMutationOptions(options), queryClient);
+    }
+
+export const getGetMaintenanceSettingsUrl = () => {
+
+
+
+
+  return `/api/v0/maintenance/settings`
+}
+
+/**
+ * What can be done to maintenance now, and the choice its end carries out.
+ * @summary Get Maintenance Settings
+ */
+export const getMaintenanceSettings = async ( options?: Parameters<typeof transport>[1]): Promise<ResponseMaintenanceSettings> => {
+
+  return transport<ResponseMaintenanceSettings>(getGetMaintenanceSettingsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+    ,
+    schema: ResponseMaintenanceSettings
+  }
+);}
+
+
+
+
+
+export const getGetMaintenanceSettingsQueryKey = () => {
+    const queryKey = [
+    `/api/v0/maintenance/settings`
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof getMaintenanceSettings>>, ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>;
+    }
+
+
+export const getGetMaintenanceSettingsQueryOptions = <TData = Awaited<ReturnType<typeof getMaintenanceSettings>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMaintenanceSettings>>, TError, TData>>, request?: SecondParameter<typeof transport>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMaintenanceSettingsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMaintenanceSettings>>> = ({ signal }) => getMaintenanceSettings({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMaintenanceSettings>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMaintenanceSettings>>, TError> }
+}
+
+export type GetMaintenanceSettingsQueryResult = NonNullable<Awaited<ReturnType<typeof getMaintenanceSettings>>>
+export type GetMaintenanceSettingsQueryError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>
+
+
+/**
+ * What can be done to maintenance now, and the choice its end carries out.
+ * @summary Get Maintenance Settings
+ */
+export function useGetMaintenanceSettings<TData = Awaited<ReturnType<typeof getMaintenanceSettings>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMaintenanceSettings>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getMaintenanceSettings>>,
+          TError,
+          Awaited<ReturnType<typeof getMaintenanceSettings>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof transport>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMaintenanceSettings>>, TError> }
+/**
+ * What can be done to maintenance now, and the choice its end carries out.
+ * @summary Get Maintenance Settings
+ */
+export function useGetMaintenanceSettings<TData = Awaited<ReturnType<typeof getMaintenanceSettings>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMaintenanceSettings>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getMaintenanceSettings>>,
+          TError,
+          Awaited<ReturnType<typeof getMaintenanceSettings>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof transport>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMaintenanceSettings>>, TError> }
+/**
+ * What can be done to maintenance now, and the choice its end carries out.
+ * @summary Get Maintenance Settings
+ */
+export function useGetMaintenanceSettings<TData = Awaited<ReturnType<typeof getMaintenanceSettings>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMaintenanceSettings>>, TError, TData>>, request?: SecondParameter<typeof transport>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMaintenanceSettings>>, TError> }
+/**
+ * What can be done to maintenance now, and the choice its end carries out.
+ * @summary Get Maintenance Settings
+ */
+export function useGetMaintenanceSettings<TData = Awaited<ReturnType<typeof getMaintenanceSettings>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMaintenanceSettings>>, TError, TData>>, request?: SecondParameter<typeof transport>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMaintenanceSettings>>, TError> } {
+
+  const queryOptions = getGetMaintenanceSettingsQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getMaintenanceSettings>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSaveMaintenanceSettingsUrl = () => {
+
+
+
+
+  return `/api/v0/maintenance/settings`
+}
+
+/**
+ * Chooses, during the maintenance a restore started, whether its end leaves members' passwords as they are. The choice can be changed until maintenance ends. A value that is saved already changes and records nothing, and a change is recorded in the audit log.
+ * @summary Save Maintenance Settings
+ */
+export const saveMaintenanceSettings = async (newMaintenanceSettings: NewMaintenanceSettings, options?: Parameters<typeof transport>[1]): Promise<ResponseMaintenanceSettings> => {
+
+  return transport<ResponseMaintenanceSettings>(getSaveMaintenanceSettingsUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(newMaintenanceSettings),
+    schema: ResponseMaintenanceSettings
+  }
+);}
+
+
+
+
+
+export const getSaveMaintenanceSettingsMutationKey = () => ['saveMaintenanceSettings'] as const;
+
+export const getSaveMaintenanceSettingsMutationOptions = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveMaintenanceSettings>>, TError,SaveMaintenanceSettingsMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
+): UseMutationOptions<Awaited<ReturnType<typeof saveMaintenanceSettings>>, TError,SaveMaintenanceSettingsMutationVariables, TContext> => {
+
+const mutationKey = getSaveMaintenanceSettingsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof saveMaintenanceSettings>>, SaveMaintenanceSettingsMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  saveMaintenanceSettings(data,requestOptions)
+        }
+
+
+
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/maintenance/settings` }, { operationId: 'saveMaintenanceSettings', operationName: 'saveMaintenanceSettings' });
+
+
+  return  customOptions}
+
+    export type SaveMaintenanceSettingsMutationResult = NonNullable<Awaited<ReturnType<typeof saveMaintenanceSettings>>>
+    export type SaveMaintenanceSettingsMutationBody = NewMaintenanceSettings
+    export type SaveMaintenanceSettingsMutationError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse>
+    export type SaveMaintenanceSettingsMutationVariables = {data: NewMaintenanceSettings}
+
+    /**
+ * Chooses, during the maintenance a restore started, whether its end leaves members' passwords as they are. The choice can be changed until maintenance ends. A value that is saved already changes and records nothing, and a change is recorded in the audit log.
+ * @summary Save Maintenance Settings
+ */
+export const useSaveMaintenanceSettings = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | ValidationErrorResponse | InternalErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof saveMaintenanceSettings>>, TError,SaveMaintenanceSettingsMutationVariables, TContext>, request?: SecondParameter<typeof transport>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof saveMaintenanceSettings>>,
+        TError,
+        SaveMaintenanceSettingsMutationVariables,
+        TContext
+      > => {
+      return useMutation(getSaveMaintenanceSettingsMutationOptions(options), queryClient);
     }
 
 export const getListMembersUrl = () => {
@@ -2362,7 +2557,7 @@ export const getReactivateMemberUrl = (id: number,) => {
 }
 
 /**
- * Checks the signed-in account's password, then lets a deactivated member sign in again with their existing password and authenticator. Reactivating an active member changes nothing, and still checks it. The change is recorded in the audit log. Wrong passwords count toward the sign-in limits.
+ * Checks the signed-in account's password, then lets a deactivated member sign in again, with their existing authenticator, and with their existing password unless a restore expired it. Reactivating an active member changes nothing, and still checks it. The change is recorded in the audit log. Wrong passwords count toward the sign-in limits.
  * @summary Reactivate Member
  */
 export const reactivateMember = async (id: number,
@@ -2417,7 +2612,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type ReactivateMemberMutationVariables = {id: number;data: PasswordProof}
 
     /**
- * Checks the signed-in account's password, then lets a deactivated member sign in again with their existing password and authenticator. Reactivating an active member changes nothing, and still checks it. The change is recorded in the audit log. Wrong passwords count toward the sign-in limits.
+ * Checks the signed-in account's password, then lets a deactivated member sign in again, with their existing authenticator, and with their existing password unless a restore expired it. Reactivating an active member changes nothing, and still checks it. The change is recorded in the audit log. Wrong passwords count toward the sign-in limits.
  * @summary Reactivate Member
  */
 export const useReactivateMember = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,

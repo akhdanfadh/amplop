@@ -12,5 +12,8 @@ DELETE FROM recorded_restore RETURNING recorded_at;
 UPDATE database_generation SET generation = gen_random_uuid(), restored_at = @restored_at, data_as_of = @data_as_of
 RETURNING generation;
 
+-- name: GetLastRestore :one
+SELECT restored_at FROM database_generation;
+
 -- name: GetDatabaseGeneration :one
 SELECT generation FROM database_generation;

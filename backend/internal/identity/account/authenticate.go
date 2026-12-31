@@ -21,6 +21,13 @@ var (
 	// ErrDeactivated means the password was right but an administrator has
 	// deactivated the account.
 	ErrDeactivated = errors.New("account is deactivated")
+	// ErrPasswordExpired means the password was right but has expired: its
+	// owner chooses a new one through an emailed link.
+	ErrPasswordExpired = errors.New("password has expired")
+	// ErrRecoveryRequired means the same of an administrator's password: a new
+	// one is set on the server, by administrator recovery, or, once maintenance
+	// has ended, through a link emailed to a verified address.
+	ErrRecoveryRequired = errors.New("administrator recovery is required")
 )
 
 // Credentials is a stored account and its password hash, used for verification.

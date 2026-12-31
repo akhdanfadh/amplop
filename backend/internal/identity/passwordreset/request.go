@@ -18,7 +18,8 @@ import (
 // links go there for the rest of the window. Each link works for
 // [LinkLifetime], so the member can be without one for most of a day. That is
 // accepted because without the limit anyone could flood the inbox. The
-// password still works, and amplop clear-limits frees the limit.
+// password still works unless it has expired, and amplop clear-limits frees
+// the limit.
 //
 // One person can use up the client limit for everyone behind the same
 // address, who can ask from another network.

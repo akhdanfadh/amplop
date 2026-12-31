@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"net/netip"
 	"time"
 
@@ -16,6 +17,46 @@ import (
 	"amplop/internal/util/randomsecret"
 	"amplop/internal/util/sensitive"
 )
+
+// RestoreExplainedFor is how long after a restore expired a password a refused
+// sign-in says so. It ends, since one abandoned account would otherwise keep
+// the reason for ever.
+const RestoreExplainedFor = 30 * 24 * time.Hour
+
+// ErrInvalidAfterRestore is [account.ErrInvalidCredentials] while the reason
+// is worth giving: a restore expired passwords lately, so the one typed may be
+// right and no longer kept.
+var ErrInvalidAfterRestore = fmt.Errorf("%w, and a restore expired passwords lately", account.ErrInvalidCredentials)
+
+// RefusalFacts are what decides the reason a refused sign-in gives.
+type RefusalFacts struct {
+	UnderMaintenance bool
+	// RecentlyExpired says an account that is not deactivated has a password
+	// that expired after the time asked about.
+	RecentlyExpired bool
+}
+
+// explainRefusal returns err, how a sign-in failed, or [ErrInvalidAfterRestore]
+// in place of [account.ErrInvalidCredentials] when a restore expired a password
+// within [RestoreExplainedFor] and amplop is not under maintenance. It asks
+// about no email, so the answer is the same for every one.
+func (s *Service) explainRefusal(ctx context.Context, err error) error {
+	if !errors.Is(err, account.ErrInvalidCredentials) {
+		return err
+	}
+	facts, readErr := s.storage.ReadRefusalFacts(ctx, s.now().Add(-RestoreExplainedFor))
+	if readErr != nil {
+		// The sign-in has its answer, a wrong password, and that is the one to
+		// give.
+		s.logger.WarnContext(ctx, "cannot read whether a restore expired passwords", "err", readErr)
+		return err
+	}
+	// Under maintenance no reset link can be asked for, which the reason asks for.
+	if facts.UnderMaintenance || !facts.RecentlyExpired {
+		return err
+	}
+	return ErrInvalidAfterRestore
+}
 
 // SignInStep identifies whether password proof completes sign-in.
 type SignInStep string
@@ -45,14 +86,15 @@ type SignInInput struct {
 	Replaced sensitive.Text
 }
 
-// SignInState is the current password hash, role, factor, and status, read
-// with the user locked, and whether amplop is under maintenance, read without
-// a lock.
+// SignInState is the current password hash and whether it has expired, role,
+// factor, and status, read with the user locked, and whether amplop is under
+// maintenance, read without a lock.
 type SignInState struct {
-	PasswordHash passwordhash.Hash
-	Role         account.Role
-	Factor       *totp.Factor
-	Deactivated  bool
+	PasswordHash    passwordhash.Hash
+	PasswordExpired bool
+	Role            account.Role
+	Factor          *totp.Factor
+	Deactivated     bool
 	// UnderMaintenance is read without a lock;
 	// [maintenance.Service.CheckEnded] says why that is safe.
 	UnderMaintenance bool
@@ -88,8 +130,13 @@ func replacedSession(secret sensitive.Text) [sha256.Size]byte {
 // signed in as before until the code is right, and neither does a refusal.
 // It returns [emailaddress.ErrInvalid] for an invalid email without
 // reserving a throttle attempt, [maintenance.ErrActive] for the right
-// password of a member while amplop is under maintenance, and
-// [account.ErrDeactivated] for the right password of a deactivated account.
+// password of a member while amplop is under maintenance,
+// [account.ErrDeactivated] for the right password of a deactivated account,
+// [account.ErrPasswordExpired] for a member's right password that has expired,
+// and [account.ErrRecoveryRequired] for an administrator's. A wrong password or
+// an unknown email is [account.ErrInvalidCredentials], and for
+// [RestoreExplainedFor] after a restore expired a password, outside
+// maintenance, [ErrInvalidAfterRestore], which wraps it.
 //
 // DESIGN: the replaced session ends without a check of who owns it. Whoever
 // sends its cookie can already end it by signing out, so this gives them
@@ -104,7 +151,9 @@ func (s *Service) StartSignIn(ctx context.Context, input SignInInput) (SignedIn,
 	// 2. Check the password under the sign-in limits.
 	credentials, err := s.authenticate(ctx, email, input.Password, input.Device.Addr)
 	if err != nil {
-		return SignedIn{}, err
+		// Here and not in authenticate, which [Service.VerifyPassword] also uses
+		// for a signed-in user's password.
+		return SignedIn{}, s.explainRefusal(ctx, err)
 	}
 
 	// Under the user's lock, check the proof again and issue a session or a code
@@ -127,6 +176,16 @@ func (s *Service) StartSignIn(ctx context.Context, input SignInInput) (SignedIn,
 		if maintenance.KeepsOut(state.Role, state.UnderMaintenance) {
 			return SignInChange{}, maintenance.ErrActive
 		}
+		// Checked after the password, so only someone who knows it learns this,
+		// and before the code step: a code would open nothing.
+		if state.PasswordExpired {
+			// An administrator's address may never have been verified, and then
+			// no link goes to it: what always works is recovery on the server.
+			if state.Role == account.RoleAdmin {
+				return SignInChange{}, account.ErrRecoveryRequired
+			}
+			return SignInChange{}, account.ErrPasswordExpired
+		}
 
 		// The current factor determines whether a second sign-in step is required.
 		if factorConfirmed(state.Factor) {
@@ -140,7 +199,7 @@ func (s *Service) StartSignIn(ctx context.Context, input SignInInput) (SignedIn,
 		return s.sessionChange(saved, replaced), nil
 	})
 	if err != nil {
-		return SignedIn{}, err
+		return SignedIn{}, s.explainRefusal(ctx, err)
 	}
 	s.logCapReached(ctx, credentials.User.ID, ended)
 	return result, nil

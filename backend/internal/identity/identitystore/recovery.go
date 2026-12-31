@@ -20,10 +20,10 @@ const (
 	systemEmailRemovedAction = "system-email-removed"
 )
 
-// UpdateRecovery replaces credentials and clears authentication data
-// together, and saves the recovery notice for the worker in the same
-// transaction, so both commit or neither does. The callback sees the
-// current account under the same lock as TOTP writes. With
+// UpdateRecovery replaces credentials, which ends the password's expiry, and
+// clears authentication data together, and saves the recovery notice for the
+// worker in the same transaction, so both commit or neither does. The callback
+// sees the current account under the same lock as TOTP writes. With
 // [recovery.Options.RemoveSystemEmail] the transaction also removes the system
 // email settings, which it returns, the counted test messages, and every
 // account's reset links.

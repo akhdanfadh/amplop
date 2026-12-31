@@ -180,5 +180,5 @@ func (s *Service) linkBody(secret sensitive.Text) sensitive.Text {
 	return sensitive.NewText("Someone asked to reset the password of your amplop account at " + s.publicURL.String() + ".\n\n" +
 		"To choose a new password, open this link:\n\n" +
 		link.String() + "\n\n" +
-		"The link expires in " + duration.Words(LinkLifetime) + ". If you didn't ask for this, you can ignore this email. Your password stays the same unless the link is used.\n")
+		"The link expires in " + duration.Words(LinkLifetime) + ". If you didn't ask for this, you can ignore this email: nothing changes unless the link is used.\n")
 }

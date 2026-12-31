@@ -22,7 +22,8 @@ type Storage interface {
 	// its account with whether its email is verified, and whether and why
 	// amplop is under maintenance, all read in one statement, so a session is
 	// never paired with an account state saved after the session was ended. A
-	// missing session, or a deactivated user's, returns [ErrNotFound].
+	// missing session, a deactivated user's, or one whose password has expired,
+	// returns [ErrNotFound].
 	ReadSessionIdentity(ctx context.Context, hash [sha256.Size]byte) (IdentityState, error)
 
 	// TouchSession saves lastUsedAt as the last use of the session with hash.
@@ -30,8 +31,8 @@ type Storage interface {
 	TouchSession(ctx context.Context, hash [sha256.Size]byte, lastUsedAt time.Time) error
 
 	// StartSignIn locks the owner and reads the current password hash, role,
-	// factor, and whether the owner is deactivated, and reads without a lock
-	// whether amplop is under maintenance.
+	// factor, whether the owner is deactivated, and whether the password has
+	// expired, and reads without a lock whether amplop is under maintenance.
 	// It saves the chosen session or challenge and deletes expired challenges
 	// atomically. Before it saves a session, it deletes the one
 	// [SignInChange.Replaced] names, whoever owns it, the user's expired
@@ -40,6 +41,11 @@ type Storage interface {
 	// goes; it returns how many live ones that ended, the replaced one not
 	// among them. A missing user returns [account.ErrUserNotFound].
 	StartSignIn(ctx context.Context, userID memberid.ID, update func(SignInState) (SignInChange, error)) (int, error)
+
+	// ReadRefusalFacts returns whether amplop is under maintenance, and whether
+	// the password of an account that is not deactivated expired after since,
+	// both read in one statement without a lock.
+	ReadRefusalFacts(ctx context.Context, since time.Time) (RefusalFacts, error)
 
 	// DeleteSession succeeds even when the row is already missing.
 	DeleteSession(ctx context.Context, hash [sha256.Size]byte) error

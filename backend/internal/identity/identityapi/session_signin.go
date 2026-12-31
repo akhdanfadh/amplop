@@ -14,11 +14,16 @@ import (
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/totp"
 	"amplop/internal/infra/httpapi"
+	"amplop/internal/util/duration"
 	"amplop/internal/util/emailaddress"
 	"amplop/internal/util/sensitive"
 )
 
-const invalidCredentialsType = httpapi.ProblemPrefix + "invalid-credentials"
+const (
+	invalidCredentialsType = httpapi.ProblemPrefix + "invalid-credentials"
+	passwordExpiredType    = httpapi.ProblemPrefix + "password-expired"
+	recoveryRequiredType   = httpapi.ProblemPrefix + "administrator-recovery-required"
+)
 
 // newSession is the sign-in request body. Password creation rules do not apply.
 type newSession struct {
@@ -100,19 +105,24 @@ func (h sessionHandler) handleCreateSession(ctx context.Context, in *sessionInpu
 }
 
 // createSessionResponses documents credential, deactivated-account,
-// under-maintenance, and throttle failures.
+// under-maintenance, expired-password, and throttle failures.
 func createSessionResponses(api *httpapi.API) map[string]*huma.Response {
 	responses := api.ProblemResponses(http.StatusUnauthorized, http.StatusForbidden, http.StatusTooManyRequests)
 
 	unauthorized := responses[strconv.Itoa(http.StatusUnauthorized)]
-	unauthorized.Description = "The email or password is incorrect."
-	unauthorized.Content[httpapi.ProblemContentType].Example = createSessionProblem(account.ErrInvalidCredentials)
+	unauthorized.Description = "The email or password is incorrect. For up to " + duration.Words(session.RestoreExplainedFor) + " after a restore expired passwords, the detail also says so, the same for every address."
+	unauthorized.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
+		"wrongPassword": {Value: createSessionProblem(account.ErrInvalidCredentials)},
+		"afterRestore":  {Value: createSessionProblem(session.ErrInvalidAfterRestore)},
+	}
 
 	forbidden := responses[strconv.Itoa(http.StatusForbidden)]
-	forbidden.Description = "The password is right, but an administrator has deactivated the account, or it is a member's and amplop is under maintenance."
+	forbidden.Description = "The password is right, but an administrator has deactivated the account, or it is a member's and amplop is under maintenance, or it has expired: a member replaces it through a reset link (password-expired), an administrator by amplop recover-admin on the server or, once maintenance has ended, through a reset link to a verified address (administrator-recovery-required)."
 	forbidden.Content[httpapi.ProblemContentType].Examples = map[string]*huma.Example{
 		"deactivated":      {Value: accountDeactivatedProblem()},
 		"underMaintenance": {Value: createSessionProblem(maintenance.ErrActive)},
+		"passwordExpired":  {Value: createSessionProblem(account.ErrPasswordExpired)},
+		"recoveryRequired": {Value: createSessionProblem(account.ErrRecoveryRequired)},
 	}
 
 	throttled := responses[strconv.Itoa(http.StatusTooManyRequests)]
@@ -123,8 +133,13 @@ func createSessionResponses(api *httpapi.API) map[string]*huma.Response {
 }
 
 // createSessionProblem maps expected credential and throttle failures to safe
-// text.
+// text. A wrong password that may be right from before a restore
+// ([session.ErrInvalidAfterRestore]) keeps the type and also says so.
 func createSessionProblem(err error) error {
+	// First: it is [account.ErrInvalidCredentials] too.
+	if errors.Is(err, session.ErrInvalidAfterRestore) {
+		return httpapi.NewProblem(http.StatusUnauthorized, invalidCredentialsType, "Sign-in failed", "The email or password is incorrect. amplop was recently restored from a backup, so your password might no longer work. If you haven't chosen a new one since, reset your password.")
+	}
 	if errors.Is(err, account.ErrInvalidCredentials) {
 		return httpapi.NewProblem(http.StatusUnauthorized, invalidCredentialsType, "Sign-in failed", "The email or password is incorrect.")
 	}
@@ -133,6 +148,12 @@ func createSessionProblem(err error) error {
 	}
 	if errors.Is(err, maintenance.ErrActive) {
 		return underMaintenanceProblem("You can't sign in during maintenance. Try again later.")
+	}
+	if errors.Is(err, account.ErrPasswordExpired) {
+		return httpapi.NewProblem(http.StatusForbidden, passwordExpiredType, "Password expired", "Your password no longer works, because amplop was restored from a backup. Choose a new one through a link sent to your email address.")
+	}
+	if errors.Is(err, account.ErrRecoveryRequired) {
+		return httpapi.NewProblem(http.StatusForbidden, recoveryRequiredType, "Administrator recovery required", `Your password no longer works, because amplop was restored from a backup. To set a new one, see "Administrator recovery" in amplop's self-hosting guide.`)
 	}
 	if errors.Is(err, emailaddress.ErrInvalid) {
 		return httpapi.InvalidEmail("body.email")
