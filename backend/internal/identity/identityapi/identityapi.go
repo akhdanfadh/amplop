@@ -84,7 +84,7 @@ func addTags(api *httpapi.API) {
 		"A member's session from before can only call Get Current Session and Sign Out. "+
 		"Every other operation that needs a session answers it 403 with type session-on-hold, but for one tagged Redirects, which redirects.")
 	api.AddTag(tagSystemEmail, "The instance's own sender of links and notices. Administrators only.")
-	api.AddTag(tagRestoreNotice, "The notice that the database was restored from a backup, which Get Current Session shows.")
+	api.AddTag(tagRestoreNotice, "The notice that the database was restored from a backup, which Get Current Session shows, and the emails about it, which administrators can list and send.")
 }
 
 // inputExample returns the API overview's example of input errors: setup's
