@@ -3,6 +3,7 @@ import { vi } from "vite-plus/test";
 import type {
   ConnectedAccounts,
   CurrentSession,
+  MaintenanceSettings,
   ProblemType,
   RegistrationAvailability,
   ResponseRegistrationSettings,
@@ -166,6 +167,17 @@ export const registrationClosed: ResponseRegistrationSettings["data"] = {
   allowedActions: ["open", "close"],
   status: "closed",
   systemEmailTested: true,
+};
+
+/**
+ * What can be done to a restore's maintenance: end it, since system email has
+ * passed a test since the restore, or choose what the end does with members'
+ * passwords, which stop working unless they are kept.
+ */
+export const restoredMaintenance: MaintenanceSettings = {
+  allowedActions: ["end", "choose-passwords"],
+  keepPasswords: false,
+  systemEmailTestedSinceRestore: true,
 };
 
 /**

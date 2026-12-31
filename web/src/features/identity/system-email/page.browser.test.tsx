@@ -9,6 +9,7 @@ import {
   type SystemEmailTestMessageResult,
   type TotpStatus,
 } from "@/api/generated/model";
+import { getGetMaintenanceSettingsQueryKey } from "@/api/generated/amplop";
 import { appRouter } from "@/test/app-router";
 import {
   adminSession,
@@ -17,6 +18,7 @@ import {
   held,
   lose,
   problem,
+  restoredMaintenance,
   testedSystemEmail as saved,
   type Asked,
   type Server,
@@ -322,6 +324,25 @@ describe("System email", () => {
       }),
     ]);
     expect(sent(server.requests)).not.toContain("POST /api/v0/system-email/test-message");
+  });
+
+  // Nothing visible says it. web/AGENTS.md, "Reading and writing data": a write
+  // marks the reads it changes out of date.
+  it("marks how maintenance can end out of date after a save", async () => {
+    // Given
+    const { queryClient } = (await open(api(saved))).options.context;
+    queryClient.setQueryData(getGetMaintenanceSettingsQueryKey(), { data: restoredMaintenance });
+    await userEvent.click(button("Edit settings"));
+    await userEvent.fill(field("From name"), "amplop team");
+
+    // When
+    await save("Save only");
+
+    // Then
+    await expect.element(button("Edit settings")).toBeVisible();
+    expect(queryClient.getQueryState(getGetMaintenanceSettingsQueryKey())?.isInvalidated).toBe(
+      true,
+    );
   });
 
   // DESIGN.md "Feedback", "Asking first": the form says what else a save changes.

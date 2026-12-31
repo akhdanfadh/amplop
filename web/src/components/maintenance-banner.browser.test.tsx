@@ -5,7 +5,7 @@ import { render } from "vitest-browser-react";
 import type { CurrentSession } from "@/api/generated/model";
 import { appRouter } from "@/test/app-router";
 import { conversation, listedAccount, mailApi } from "@/test/mail-api";
-import { adminSession, data, memberSession } from "@/test/server";
+import { adminSession, data, memberSession, restoredMaintenance } from "@/test/server";
 
 // What a member whom maintenance keeps out reads there is in
 // maintenance.browser.test.tsx.
@@ -17,6 +17,7 @@ async function open(address: string, session: CurrentSession): Promise<void> {
   const { server } = mailApi([conversation(1)], [listedAccount(1, "ana@example.com")]);
   server.session = session;
   server.on("GET", "/api/v0/members", () => data({ members: [] }));
+  server.on("GET", "/api/v0/maintenance/settings", () => data(restoredMaintenance));
   const router = await appRouter(address, server);
   await render(<RouterProvider router={router} />);
 }

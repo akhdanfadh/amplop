@@ -7,11 +7,12 @@ import { stripOf } from "@/test/layout";
 import { data, fakeServer, held, problem } from "@/test/server";
 import { stubRouter } from "@/test/stub-router";
 import { SignInForm } from "./sign-in-form";
-import { waitFor } from "@/test/wait";
+import { twoFrames, waitFor } from "@/test/wait";
 import { repeatEnter } from "@/test/held-key";
 
 const created = 201;
 const unauthorized = 401;
+const forbidden = 403;
 
 /**
  * signedIn answers a sign-in with step: "complete", or "totp" when the
@@ -51,14 +52,19 @@ async function show() {
   });
   const onDone = vi.fn<() => Promise<void>>();
   const onCodeRequired = vi.fn<(address: string) => void>();
+  const onPasswordExpired = vi.fn<(address: string) => Promise<void>>();
   const { client, screen } = await stubRouter(
     <StrictMode>
       <CatchBoundary getResetKey={() => 0} errorComponent={() => <p>Crashed</p>}>
-        <SignInForm onDone={onDone} onCodeRequired={onCodeRequired} />
+        <SignInForm
+          onDone={onDone}
+          onCodeRequired={onCodeRequired}
+          onPasswordExpired={onPasswordExpired}
+        />
       </CatchBoundary>
     </StrictMode>,
   );
-  return { answer, server, client, onDone, onCodeRequired, screen };
+  return { answer, server, client, onDone, onCodeRequired, onPasswordExpired, screen };
 }
 
 const email = () => page.getByRole("textbox", { name: "Email address" });
@@ -125,6 +131,23 @@ describe("SignInForm", () => {
       expect(onCodeRequired).not.toHaveBeenCalled();
     },
   );
+
+  it("says it signs in until the page for an expired password shows", async () => {
+    // Given
+    const { answer, onPasswordExpired } = await signIn();
+    const shows = held();
+    onPasswordExpired.mockReturnValue(shows.promise);
+
+    // When
+    answer.send(problem(forbidden, "/api/v0/problems/password-expired"));
+    await waitFor(() => expect(onPasswordExpired).toHaveBeenCalledWith("ana@example.com"));
+    await twoFrames();
+
+    // Then
+    expect(page.getByRole("button", { name: "Signing in..." }).query()).not.toBeNull();
+    shows.resolve();
+    await expect.element(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+  });
 
   it("shows a refused sign-in under the button, not on the crash screen", async () => {
     const { answer } = await signIn();

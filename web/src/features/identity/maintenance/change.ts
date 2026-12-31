@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import {
   getGetCurrentSessionQueryKey,
   getGetMaintenanceQueryKey,
+  getGetMaintenanceSettingsQueryKey,
   getGetRegistrationQueryKey,
 } from "@/api/generated/amplop";
 import type { NewMaintenanceState, ResponseCurrentSession } from "@/api/generated/model";
@@ -32,6 +33,7 @@ export function maintenanceWrite(client: QueryClient) {
     onSettled: () => {
       void client.invalidateQueries({ queryKey: getGetCurrentSessionQueryKey() });
       void client.invalidateQueries({ queryKey: getGetMaintenanceQueryKey() });
+      void client.invalidateQueries({ queryKey: getGetMaintenanceSettingsQueryKey() });
       void client.invalidateQueries({ queryKey: getGetRegistrationQueryKey() });
     },
   };

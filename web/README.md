@@ -102,7 +102,7 @@ Two walks through the code, by file and name.
 5. **The write.** `useSaveSystemEmail` is the generated mutation hook.
    `PasswordForm`, in `src/features/identity/password-proof/form.tsx`, is the dialog's form and sends it with the password: `useFormRequest`, in `src/components/form/request.ts`, wraps it, and `request.send` awaits it and returns the outcome.
    A refusal that neither the password nor another press can mend closes the dialog, and `SettingsForm` shows it: a refused setting at its field (`request.take`), any other under its buttons.
-   The options `SettingsForm` gives the hook store the answer as the settings read (`setQueryData`), so the page shows the save at once, and mark Registration's status out of date with `invalidateQueries`, so Registration reads it again before it next draws.
+   The options `SettingsForm` gives the hook store the answer as the settings read (`setQueryData`), so the page shows the save at once, and mark what else a save changes, e.g. Registration's status, out of date with `invalidateQueries`, so Registration reads it again before it next draws.
 6. **The API operation.** The hook calls `saveSystemEmail` in `src/api/generated/amplop.ts`, which sends `PUT /api/v0/system-email` (Save System Email Settings) through `transport`, in `src/api/transport.ts`.
 7. **The test.** `src/features/identity/system-email/page.browser.test.tsx` opens the page with `appRouter` on a `fakeServer`.
    Its test "saves only, closes the form, and gives focus back to Edit settings" follows this path.

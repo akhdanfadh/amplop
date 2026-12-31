@@ -64,7 +64,7 @@ export const actionWords: Record<MemberAction, Words> = {
     working: "Reactivating...",
     done: "reactivated",
     consequence:
-      "They will be able to sign in as before, and their connected accounts will sync again. Messages that failed while they were deactivated stay unsent until they send them again.",
+      "They will be able to use amplop again, and their connected accounts will sync again. Messages that failed while they were deactivated stay unsent until they send them again.",
     reason: "this lets them back in",
   },
 };
@@ -76,7 +76,7 @@ export const actionWords: Record<MemberAction, Words> = {
  */
 const maintenanceReactivation = {
   consequence:
-    "Their connected accounts will sync again now, and they will be able to sign in as before once maintenance ends. Messages that failed while they were deactivated stay unsent until they send them again.",
+    "Their connected accounts will sync again now, and they will be able to use amplop again once maintenance ends. Messages that failed while they were deactivated stay unsent until they send them again.",
   reason: "this lets them back in once maintenance ends",
 };
 

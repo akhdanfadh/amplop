@@ -123,6 +123,11 @@ declare module "@tanstack/react-router" {
      */
     passwordResetEmail?: string;
     /**
+     * The email of an account whose password sign-in refused as expired,
+     * for the page that sends the link to fill in.
+     */
+    passwordExpiredEmail?: string;
+    /**
      * A conversation opened from its list's row, so the entry before it
      * is that list.
      */

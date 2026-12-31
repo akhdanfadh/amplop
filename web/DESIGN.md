@@ -189,7 +189,8 @@ Where scrolled content is cut, its edge says that there is more:
   Sign-in, the code forms, setup, and the pages emailed links open don't warn: what they hold is quick to type again, and an emailed link still works from the email.
   Cancel on a form opened in place discards without asking: its name says so, and what it drops is settings, quick to enter again.
   Discard on a reply asks first when it would drop typed text, as leaving would: a reply is a long text.
-- One independent choice, e.g. the theme, applies at once; related fields save together with Save.
+- One independent choice applies at once, e.g. the theme, or is saved at once where a later step carries it out, e.g. what happens to passwords when maintenance ends; related fields save together with Save.
+  Choices that each need a line of their own are `RadioChoice`s, so what each does stands on the page.
 
 ### Buttons
 

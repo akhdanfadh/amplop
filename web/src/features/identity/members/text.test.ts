@@ -18,17 +18,17 @@ describe("changeWords", () => {
       reason: "this takes away their access",
     },
     {
-      name: "a reactivated member can sign in at once without maintenance",
+      name: "a reactivated member can use amplop at once without maintenance",
       action: "reactivate",
       underMaintenance: false,
-      consequence: /^They will be able to sign in as before, and /,
+      consequence: /^They will be able to use amplop again, and /,
       reason: "this lets them back in",
     },
     {
-      name: "a reactivated member waits for the end of maintenance to sign in",
+      name: "a reactivated member waits for the end of maintenance",
       action: "reactivate",
       underMaintenance: true,
-      consequence: /they will be able to sign in as before once maintenance ends\./,
+      consequence: /they will be able to use amplop again once maintenance ends\./,
       reason: "this lets them back in once maintenance ends",
     },
   ] as const)("$name", ({ action, underMaintenance, consequence, reason }) => {

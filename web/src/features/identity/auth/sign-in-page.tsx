@@ -140,6 +140,9 @@ export function SignInPage({ redirect }: { redirect: string | undefined }): Reac
             setAddress(typed);
             setStep("code");
           }}
+          onPasswordExpired={(typed) =>
+            navigate({ to: "/forgot-password", state: { passwordExpiredEmail: typed } })
+          }
         />
       )}
     </SignedOutPage>

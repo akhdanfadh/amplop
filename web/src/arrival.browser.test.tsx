@@ -17,7 +17,15 @@ import { mostWords } from "@/features/mail/conversations/search";
 import { conversation, listedAccount, mailApi, message, outgoingMessage } from "@/test/mail-api";
 import { ownSignOut } from "@/test/own-sign-out";
 import { pressTextAbove } from "@/test/press-text";
-import { adminSession, data, held, holdReads, problem, registrationClosed } from "@/test/server";
+import {
+  adminSession,
+  data,
+  held,
+  holdReads,
+  problem,
+  registrationClosed,
+  restoredMaintenance,
+} from "@/test/server";
 import { drawerSize, fullSize, phoneSize } from "@/test/viewport";
 import { twoFrames } from "@/test/wait";
 import type { FileRouteTypes } from "./routeTree.gen";
@@ -1335,6 +1343,7 @@ describe("a page in a frame", () => {
           : adminSession;
       server.on("GET", "/api/v0/members", () => data({ members: [] }));
       server.on("GET", "/api/v0/registration/settings", () => data(registrationClosed));
+      server.on("GET", "/api/v0/maintenance/settings", () => data(restoredMaintenance));
       server.on("GET", "/api/v0/outgoing-messages", () => data({ messages: [saved] }));
       server.on("GET", "/api/v0/outgoing-messages/{id}", () => data(saved));
       await router.options.context.queryClient.invalidateQueries();
