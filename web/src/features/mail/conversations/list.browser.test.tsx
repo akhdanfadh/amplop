@@ -333,10 +333,10 @@ async function placesRead(api: MailApi, client: QueryClient) {
 }
 
 /**
- * openFailedAnew opens an Inbox of 300 with two pages shown, and lets one more
- * come, after which its older pages can't be read. Under a fake clock it waits
- * until TanStack DB has let go of the load that failed, and asked for the whole
- * place instead, which is refused (WholePlaceRefused).
+ * openFailedAnew opens an Inbox of 300 with two pages or more shown, and lets one
+ * more conversation come, after which its older pages can't be read. Under a fake
+ * clock it waits until TanStack DB has let go of the load that failed, and asked
+ * for the whole place instead, which is refused (WholePlaceRefused).
  */
 async function openFailedAnew() {
   const clock = fakeClock();
@@ -344,6 +344,9 @@ async function openFailedAnew() {
   const { client } = await open(api);
   await expect.element(rowOf(299)).toBeVisible();
   await toLastRowUntil(() => expect(rowsLoaded()).toBeGreaterThanOrEqual(100));
+  // The last End can have asked for one more page, which would fail in place of
+  // the rows shown. Once it has come, the list's last row is out of sight.
+  await waitFor(() => expect(rowOf(300 - rowsLoaded()).query()).toBeNull());
   api.failOlder = serverError;
   api.conversations.push(conversation(300));
   await refreshNewest(client);
