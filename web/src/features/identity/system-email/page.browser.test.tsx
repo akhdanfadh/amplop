@@ -40,8 +40,8 @@ const browsers: ListedSessions = { sessions: [], maxSessions: 100, lastActiveDel
 /**
  * api returns a fake server for an administrator, which holds settings as
  * the saved system email, nothing when left out. A save replaces them,
- * untested; a test message answers test and marks them tested when it is
- * accepted, untested when not.
+ * untested, and shows the change; a test message answers test and marks them
+ * tested when it is accepted, untested when not.
  */
 function api(
   settings?: SystemEmailSettings,
@@ -50,12 +50,16 @@ function api(
   const server = fakeServer(adminSession);
   server.on("GET", "/api/v0/system-email", () => data({ settings }));
   server.on("PUT", "/api/v0/system-email", ({ body }) => {
+    const replaces = settings !== undefined;
     const { password, ...rest } = NewSystemEmailSettings.parse(body);
     settings = {
       ...rest,
       username: rest.username ?? "",
       hasPassword: Boolean(rest.username && (password || settings?.hasPassword)),
       testedAt: null,
+      savedAt: "2026-11-15T09:00:00Z",
+      savedByEmail: "ana@example.com",
+      changeShownUntil: replaces ? "2026-11-22T09:00:00Z" : null,
     };
     return data({ settings });
   });

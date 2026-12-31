@@ -81,9 +81,10 @@ func TestSystemEmailNotConfigured(t *testing.T) {
 
 // A save answers the settings as saved: host and username without
 // surrounding white space, the From address in lowercase, the password
-// only as hasPassword, and no tested time. A read answers the same. The
-// audit event names the administrator and no member, and the password is
-// stored encrypted and never logged.
+// only as hasPassword, no tested time, when and from whose account they were
+// saved, and, as they replaced none, no change to show. A read answers the
+// same. The audit event names the administrator and no member, and the
+// password is stored encrypted and never logged.
 func TestSystemEmailSave(t *testing.T) {
 	t.Parallel()
 	deployment := servertest.NewDeployment(t, servertest.Options{})
@@ -100,7 +101,8 @@ func TestSystemEmailSave(t *testing.T) {
 	require.Equal(t, http.StatusOK, status, "body: %s", saved)
 	assert.JSONEq(t, fmt.Sprintf(`{"data":{"settings":{"host":"127.0.0.1","port":%d,"security":"starttls",`+
 		`"username":"amplop@example.com","hasPassword":true,"fromAddress":"amplop@example.com","fromName":"amplop",`+
-		`"testedAt":null}}}`, port), string(saved))
+		`"testedAt":null,"savedAt":%q,"savedByEmail":%q,"changeShownUntil":null}}}`,
+		port, deployment.Clock.Now().Format(time.RFC3339Nano), servertest.AdminEmail), string(saved))
 	readStatus, read := sendRequest(t, admin, systemEmailRequest(t, api, http.MethodGet, "", nil))
 	require.Equal(t, http.StatusOK, readStatus, "body: %s", read)
 	assert.JSONEq(t, string(saved), string(read))
@@ -113,6 +115,89 @@ func TestSystemEmailSave(t *testing.T) {
 	require.NoError(t, deployment.DB.QueryRow(t.Context(), "SELECT password_ciphertext FROM system_email").Scan(&ciphertext))
 	assert.NotContains(t, string(ciphertext), smtptest.Password)
 	assert.NotContains(t, deployment.Logs(), smtptest.Password)
+}
+
+// answeredSystemEmail returns the settings in body, which a save answered.
+func answeredSystemEmail(t *testing.T, body []byte) systemEmailSettings {
+	t.Helper()
+	var answer struct {
+		Data struct{ Settings systemEmailSettings }
+	}
+	require.NoError(t, json.Unmarshal(body, &answer))
+	return answer.Data.Settings
+}
+
+// A save that replaces settings is shown to administrators until
+// [systememail.ChangeShownLifetime] after it, and no longer from that moment.
+func TestSystemEmailChangeShown(t *testing.T) {
+	t.Parallel()
+	// Given saved settings.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	admin := deployment.Admin(t)
+	replaceSystemEmail(t, deployment, api, noMailServer())
+	deployment.Clock.Advance(time.Hour)
+
+	// When a save replaces them, also with the same values.
+	status, body := saveSystemEmail(t, api, admin, noMailServer())
+
+	// Then its answer and each read before the end hold the end.
+	require.Equal(t, http.StatusOK, status, "body: %s", body)
+	until := deployment.Clock.Now().Add(systememail.ChangeShownLifetime)
+	assert.Equal(t, &until, answeredSystemEmail(t, body).ChangeShownUntil)
+	// The read on the way keeps the session, which ends unused.
+	deployment.Clock.Advance(24 * time.Hour)
+	assert.Equal(t, &until, readSystemEmail(t, api, admin).ChangeShownUntil)
+	deployment.Clock.Advance(until.Sub(deployment.Clock.Now()) - time.Second)
+	assert.Equal(t, &until, readSystemEmail(t, api, admin).ChangeShownUntil)
+
+	// And from the end on a read holds none.
+	deployment.Clock.Advance(time.Second)
+	assert.Nil(t, readSystemEmail(t, api, admin).ChangeShownUntil)
+}
+
+// A later save starts the time a change is shown again.
+func TestSystemEmailChangeShownAgain(t *testing.T) {
+	t.Parallel()
+	// Given settings that replaced others a day ago.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	admin := deployment.Admin(t)
+	replaceSystemEmail(t, deployment, api, noMailServer())
+	replaceSystemEmail(t, deployment, api, noMailServer())
+	deployment.Clock.Advance(24 * time.Hour)
+
+	// When
+	status, body := saveSystemEmail(t, api, admin, noMailServer())
+
+	// Then
+	require.Equal(t, http.StatusOK, status, "body: %s", body)
+	until := deployment.Clock.Now().Add(systememail.ChangeShownLifetime)
+	assert.Equal(t, &until, answeredSystemEmail(t, body).ChangeShownUntil)
+}
+
+// Settings saved after recover-admin removed the earlier ones replaced none,
+// so there is no change to show.
+func TestSystemEmailChangeAfterRemoval(t *testing.T) {
+	t.Parallel()
+	// Given settings that replaced others, removed since.
+	deployment := servertest.NewDeployment(t, servertest.Options{})
+	api := deployment.StartCopy(t, servertest.CopyOptions{})
+	replaceSystemEmail(t, deployment, api, noMailServer())
+	replaceSystemEmail(t, deployment, api, noMailServer())
+	_, err := deployment.RecoverAdminRemovingSystemEmail(t, servertest.AdminEmail, recoveryPassword+"\n")
+	require.NoError(t, err)
+	operator := servertest.NewClient(t)
+	status, body := postSignIn(t, api, operator, servertest.AdminEmail, recoveryPassword)
+	require.Equal(t, http.StatusCreated, status, "body: %s", body)
+	require.Nil(t, readSystemEmail(t, api, operator))
+
+	// When
+	status, body = saveSystemEmail(t, api, operator, noMailServer())
+
+	// Then
+	require.Equal(t, http.StatusOK, status, "body: %s", body)
+	assert.Nil(t, answeredSystemEmail(t, body).ChangeShownUntil)
 }
 
 // A test message greets the server by amplop's public name, signs in with
@@ -724,14 +809,17 @@ func TestSystemEmailMemberRefused(t *testing.T) {
 // systemEmailSettings is the saved system email settings as the API
 // answers them.
 type systemEmailSettings struct {
-	Host        string
-	Port        int
-	Security    string
-	Username    string
-	HasPassword bool
-	FromAddress string
-	FromName    string
-	TestedAt    *time.Time
+	Host             string
+	Port             int
+	Security         string
+	Username         string
+	HasPassword      bool
+	FromAddress      string
+	FromName         string
+	TestedAt         *time.Time
+	SavedAt          time.Time
+	SavedByEmail     string
+	ChangeShownUntil *time.Time
 }
 
 // inputError is one field error of a 422 answer.

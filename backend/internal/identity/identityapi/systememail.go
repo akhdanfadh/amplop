@@ -47,14 +47,17 @@ type systemEmail struct {
 }
 
 type systemEmailSettings struct {
-	Host        string               `json:"host"`
-	Port        int                  `json:"port"`
-	Security    systememail.Security `json:"security" enum:"tls,starttls,none"`
-	Username    string               `json:"username" doc:"Empty when the server needs no sign-in."`
-	HasPassword bool                 `json:"hasPassword" doc:"Whether a password is saved. The password itself is never returned."`
-	FromAddress string               `json:"fromAddress"`
-	FromName    string               `json:"fromName"`
-	TestedAt    *time.Time           `json:"testedAt" nullable:"true" doc:"When these settings last passed a test message; null if they have not, or if a later test failed or their password can't be read."`
+	Host             string               `json:"host"`
+	Port             int                  `json:"port"`
+	Security         systememail.Security `json:"security" enum:"tls,starttls,none"`
+	Username         string               `json:"username" doc:"Empty when the server needs no sign-in."`
+	HasPassword      bool                 `json:"hasPassword" doc:"Whether a password is saved. The password itself is never returned."`
+	FromAddress      string               `json:"fromAddress"`
+	FromName         string               `json:"fromName"`
+	TestedAt         *time.Time           `json:"testedAt" nullable:"true" doc:"When these settings last passed a test message; null if they have not, or if a later test failed or their password can't be read."`
+	SavedAt          time.Time            `json:"savedAt" doc:"When these settings were saved."`
+	SavedByEmail     string               `json:"savedByEmail" doc:"The email address of the administrator whose account saved them."`
+	ChangeShownUntil *time.Time           `json:"changeShownUntil" nullable:"true" doc:"Until when a client tells every administrator that these settings replaced others; null when they replaced none, and once that time has passed."`
 }
 
 func registerGetSystemEmail(api *httpapi.API, handler systemEmailHandler) {
@@ -81,14 +84,17 @@ func (h systemEmailHandler) handleGetSystemEmail(ctx context.Context, _ *struct{
 
 func systemEmailSettingsOf(settings systememail.Settings) *systemEmailSettings {
 	return &systemEmailSettings{
-		Host:        settings.Host,
-		Port:        settings.Port,
-		Security:    settings.Security,
-		Username:    settings.Username,
-		HasPassword: settings.HasPassword,
-		FromAddress: settings.FromAddress,
-		FromName:    settings.FromName,
-		TestedAt:    settings.TestedAt,
+		Host:             settings.Host,
+		Port:             settings.Port,
+		Security:         settings.Security,
+		Username:         settings.Username,
+		HasPassword:      settings.HasPassword,
+		FromAddress:      settings.FromAddress,
+		FromName:         settings.FromName,
+		TestedAt:         settings.TestedAt,
+		SavedAt:          settings.SavedAt,
+		SavedByEmail:     settings.SavedByEmail,
+		ChangeShownUntil: settings.ChangeShownUntil,
 	}
 }
 

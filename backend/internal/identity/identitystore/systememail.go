@@ -31,12 +31,14 @@ func readSystemEmail(ctx context.Context, queries *sqlc.Queries) (*systememail.R
 	}
 
 	return &systememail.Record{
-		Server:      systemEmailServer(row.Host, row.Port, row.Security, row.Username),
-		Password:    systemEmailPassword(row.PasswordKeyID, row.PasswordCiphertext),
-		FromAddress: row.FromAddress,
-		FromName:    row.FromName,
-		TestedAt:    row.TestedAt,
-		Revision:    row.Revision,
+		Server:       systemEmailServer(row.Host, row.Port, row.Security, row.Username),
+		Password:     systemEmailPassword(row.PasswordKeyID, row.PasswordCiphertext),
+		FromAddress:  row.FromAddress,
+		FromName:     row.FromName,
+		TestedAt:     row.TestedAt,
+		Revision:     row.Revision,
+		SavedAt:      row.SavedAt,
+		SavedByEmail: row.SavedByEmail,
 	}, nil
 }
 
@@ -62,13 +64,14 @@ func systemEmailPassword(keyID *string, ciphertext []byte) encryption.Sealed {
 const systemEmailSavedAction = "system-email-saved"
 
 // UpdateSystemEmail saves the settings update returns for the current ones,
-// nil when none are saved, and records actorID as the administrator who saved
-// them at the change's time, in one transaction. A save that replaces
-// settings also keeps a copy of them and saves the change notice there. It
-// saves nothing and returns [systememail.ErrSessionEnded] when the actor's
-// session with sessionID has ended.
-func (db *DB) UpdateSystemEmail(ctx context.Context, actorID memberid.ID, sessionID uuid.UUID, update func(*systememail.Record) (systememail.Change, error)) error {
-	return pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+// nil when none are saved, records actorID as the administrator who saved
+// them at the change's time, and returns them as saved, in one transaction. A
+// save that replaces settings also keeps a copy of them and saves the change
+// notice there. It saves nothing and returns [systememail.ErrSessionEnded]
+// when the actor's session with sessionID has ended.
+func (db *DB) UpdateSystemEmail(ctx context.Context, actorID memberid.ID, sessionID uuid.UUID, update func(*systememail.Record) (systememail.Change, error)) (systememail.Record, error) {
+	var saved systememail.Record
+	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		queries := sqlc.New(tx)
 
 		// 1. Lock the table, not the row: the keep-password decision reads the
@@ -114,11 +117,13 @@ func (db *DB) UpdateSystemEmail(ctx context.Context, actorID memberid.ID, sessio
 		}
 
 		params := sqlc.UpsertSystemEmailParams{
-			Host:        next.Host,
-			Port:        int32(next.Port), // systememail limits ports to 1 to 65535.
-			Security:    string(next.Security),
-			FromAddress: next.FromAddress,
-			FromName:    next.FromName,
+			Host:          next.Host,
+			Port:          int32(next.Port), // systememail limits ports to 1 to 65535.
+			Security:      string(next.Security),
+			FromAddress:   next.FromAddress,
+			FromName:      next.FromName,
+			SavedAt:       change.At,
+			SavedByUserID: actorID.Int64(),
 		}
 		if next.Username != "" {
 			params.Username = &next.Username
@@ -145,8 +150,19 @@ func (db *DB) UpdateSystemEmail(ctx context.Context, actorID memberid.ID, sessio
 				return fmt.Errorf("save system email change notice: %w", err)
 			}
 		}
+
+		// 5. Read the row last, so the answer shows what was saved.
+		record, err := readSystemEmail(ctx, queries)
+		if err != nil {
+			return err
+		}
+		saved = *record
 		return nil
 	})
+	if err != nil {
+		return systememail.Record{}, err
+	}
+	return saved, nil
 }
 
 // UpdateSystemEmailTestedAt saves testedAt as the tested time if the settings

@@ -78,20 +78,31 @@ type Settings struct {
 	FromAddress string
 	FromName    string
 	TestedAt    *time.Time // nil: the current settings have not passed a test, or no longer would
+	SavedAt     time.Time
+	// SavedByEmail is the address of the administrator whose account saved
+	// the settings.
+	SavedByEmail string
+	// ChangeShownUntil is until when every administrator is told that these
+	// settings replaced others; nil: they are not told.
+	ChangeShownUntil *time.Time
 }
 
 // Record is the saved configuration, or one a save replaced, then without
-// TestedAt and Revision. Username is empty, and Password the zero value, when
-// the server needs no sign-in. [Storage] sets TestedAt and Revision: a save
-// clears TestedAt and sets Revision to one more than that of the settings it
-// replaces, or to 1 when it replaces none, ignoring the Record's values.
+// what [Storage] sets on a save. Username is empty, and Password the zero
+// value, when the server needs no sign-in. [Storage] sets TestedAt, Revision,
+// SavedAt, and SavedByEmail: a save clears TestedAt, sets Revision to one more
+// than that of the settings it replaces, or to 1 when it replaces none, and
+// takes the other two from the [Change] and its actor, ignoring the Record's
+// values.
 type Record struct {
 	Server
-	Password    encryption.Sealed
-	FromAddress string
-	FromName    string
-	TestedAt    *time.Time
-	Revision    int64
+	Password     encryption.Sealed
+	FromAddress  string
+	FromName     string
+	TestedAt     *time.Time
+	Revision     int64
+	SavedAt      time.Time
+	SavedByEmail string
 }
 
 // ReplacedPassword is the sealed password of settings a save replaced, and the
@@ -102,7 +113,7 @@ type ReplacedPassword struct {
 }
 
 // Change is what [Storage.UpdateSystemEmail] saves: the record, and when
-// the administrator saved it, which the audit event records.
+// the administrator saved it, which the record and the audit event keep.
 type Change struct {
 	Record Record
 	At     time.Time
@@ -134,7 +145,7 @@ func (s *Service) Settings(ctx context.Context) (*Settings, error) {
 	if err != nil || record == nil {
 		return nil, err
 	}
-	settings := settingsOf(*record)
+	settings := settingsOf(*record, s.now())
 	return &settings, nil
 }
 
@@ -212,8 +223,7 @@ func (s *Service) Save(ctx context.Context, actorID memberid.ID, sessionID uuid.
 	}
 
 	// 2. Under the lock, decide which password to keep, and save.
-	var saved Record
-	err = s.storage.UpdateSystemEmail(ctx, actorID, sessionID, func(current *Record) (Change, error) {
+	saved, err := s.storage.UpdateSystemEmail(ctx, actorID, sessionID, func(current *Record) (Change, error) {
 		// Keeping the password for another server would let an administrator
 		// send it there and read it, so a moved account needs it again.
 		password := sealed
@@ -224,18 +234,18 @@ func (s *Service) Save(ctx context.Context, actorID memberid.ID, sessionID uuid.
 		if input.Username != "" && password.IsZero() {
 			return Change{}, ErrPasswordRequired
 		}
-		saved = Record{
+		record := Record{
 			Server:      input.Server,
 			Password:    password,
 			FromAddress: input.FromAddress,
 			FromName:    input.FromName,
 		}
-		return Change{Record: saved, At: s.now()}, nil
+		return Change{Record: record, At: s.now()}, nil
 	})
 	if err != nil {
 		return Settings{}, err
 	}
-	return settingsOf(saved), nil
+	return settingsOf(saved, s.now()), nil
 }
 
 // passwordOwner returns the owner that binds the encrypted password to system
@@ -293,12 +303,32 @@ func validateInput(input Input) error {
 	return nil
 }
 
-func settingsOf(record Record) Settings {
+// ChangeShownLifetime is how long every administrator is told that a save
+// replaced the settings. amplop's own choice: it covers a week away.
+const ChangeShownLifetime = 7 * 24 * time.Hour
+
+// changeShownUntil returns until when administrators are told that record
+// replaced earlier settings, nil when it replaced none or that time has come.
+func changeShownUntil(record Record, now time.Time) *time.Time {
+	until := record.SavedAt.Add(ChangeShownLifetime)
+	// A save with no settings in place has revision 1, and each later one adds
+	// one.
+	if record.Revision == 1 || !now.Before(until) {
+		return nil
+	}
+	return &until
+}
+
+// settingsOf returns record as shown to administrators at now.
+func settingsOf(record Record, now time.Time) Settings {
 	return Settings{
-		Server:      record.Server,
-		HasPassword: !record.Password.IsZero(),
-		FromAddress: record.FromAddress,
-		FromName:    record.FromName,
-		TestedAt:    record.TestedAt,
+		Server:           record.Server,
+		HasPassword:      !record.Password.IsZero(),
+		FromAddress:      record.FromAddress,
+		FromName:         record.FromName,
+		TestedAt:         record.TestedAt,
+		SavedAt:          record.SavedAt,
+		SavedByEmail:     record.SavedByEmail,
+		ChangeShownUntil: changeShownUntil(record, now),
 	}
 }

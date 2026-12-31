@@ -15,6 +15,8 @@ CREATE TABLE system_email (
     from_name           text NOT NULL,
     tested_at           timestamptz, -- NULL: the current settings have not passed a test
     revision            bigint NOT NULL DEFAULT 1, -- a save over these settings adds one; a test records only if unchanged
+    saved_at            timestamptz NOT NULL,
+    saved_by_user_id    bigint NOT NULL REFERENCES users (id), -- the administrator who saved last
     CONSTRAINT system_email_password_sealed
         CHECK ((password_key_id IS NULL) = (password_ciphertext IS NULL)),
     CONSTRAINT system_email_sign_in_paired

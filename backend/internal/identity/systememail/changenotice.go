@@ -30,7 +30,7 @@ type Replacement struct {
 
 // ChangeNoticeState is what one change notice needs from storage.
 type ChangeNoticeState struct {
-	Replaced       Record // the settings before the change, without TestedAt and Revision
+	Replaced       Record // the settings before the change, without what [Storage] sets on a save
 	ActorEmail     string
 	RecipientEmail string // empty when the recipient is missing or deactivated
 }

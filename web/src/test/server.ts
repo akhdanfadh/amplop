@@ -98,6 +98,9 @@ export const testedSystemEmail: SystemEmailSettings = {
   fromAddress: "amplop@example.com",
   fromName: "amplop",
   testedAt: "2026-11-12T09:38:00Z",
+  savedAt: "2026-11-12T09:38:00Z",
+  savedByEmail: "ana@example.com",
+  changeShownUntil: null,
 };
 
 /**

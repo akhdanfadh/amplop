@@ -76,7 +76,7 @@ func TestRecoveryOption(t *testing.T) {
 			_, err = conn.Exec(t.Context(), "INSERT INTO users (email, password_hash, role, created_at) VALUES ($1, $2, 'admin', now())",
 				c.email, "$argon2id$v=19$m=64,t=1,p=1$c29tZXNhbHQ$ZVrRXqxlLcWfcXCnMyv0m4Rpvh/bnCi7")
 			require.NoError(t, err)
-			_, err = conn.Exec(t.Context(), `INSERT INTO system_email (host, port, security, from_address, from_name) VALUES ('smtp.example.com', 25, 'none', 'amplop@example.com', 'amplop')`)
+			_, err = conn.Exec(t.Context(), `INSERT INTO system_email (host, port, security, from_address, from_name, saved_at, saved_by_user_id) SELECT 'smtp.example.com', 25, 'none', 'amplop@example.com', 'amplop', now(), id FROM users`)
 			require.NoError(t, err)
 			command := exec.CommandContext(t.Context(), os.Args[0], append([]string{"recover-admin"}, c.args...)...)
 			command.Env = append(os.Environ(), runMainEnv+"=1",
