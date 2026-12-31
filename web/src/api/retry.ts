@@ -43,7 +43,7 @@ export function shouldRetry(failures: number, err: unknown): boolean {
   // further try would wait as long again. The update may not show then, which
   // stops a retry by itself (writeOptions): two copies behind a proxy can
   // disagree. One whose earlier try was lost fails with that try's error in
-  // place of the refusal (keepingLost), so it does wait twice. A read through
+  // place of the refusal (asOnePress), so it does wait twice. A read through
   // Query never gets a refusal, as transport holds it.
   if (saysUpdating(err)) return false;
   // Repeating the same waiting limit does not help a consistently slow response.

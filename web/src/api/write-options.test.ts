@@ -1,9 +1,11 @@
 import { MutationObserver } from "@tanstack/react-query";
 import { describe, expect, it } from "vite-plus/test";
-import { fakeClock } from "@/test/clock";
+import { fakeClock, seconds } from "@/test/clock";
 import { contract } from "@/test/contract";
 import { testQueryClient } from "@/test/query-client";
+import { held } from "@/test/server";
 import { settled } from "@/test/settled";
+import { clearTabAccountData } from "./account-data";
 import { ApiError } from "./transport";
 import { currentReadiness, heardUpdating, shownAfterMs, waitUntilReady } from "./updating";
 import { idempotentWrites, waitedWrites, writeOptions } from "./write-options";
@@ -245,6 +247,96 @@ describe("writeOptions", () => {
     // Then
     await expect(outcome).resolves.toBe(lost);
     expect(tries).toBe(1);
+  });
+
+  it.each([
+    { when: "while its first try runs", waiting: false },
+    { when: "during the wait before its retry", waiting: true },
+  ])(
+    "sends an idempotent write no more once the account's data was cleared $when",
+    async ({ waiting }) => {
+      // Given a first try that is lost.
+      const clock = fakeClock();
+      const client = testQueryClient();
+      const lost = new ApiError("network", { method: "POST" });
+      const answer = held();
+      let tries = 0;
+      const mutationFn = async () => {
+        tries++;
+        await answer.promise;
+        throw lost;
+      };
+      const outcome = new MutationObserver<unknown, unknown, undefined>(
+        client,
+        optionsFor("stopTOTPOffer", { mutationFn }),
+      )
+        .mutate(undefined)
+        .catch((err: unknown) => err);
+      if (waiting) answer.resolve();
+      await clock.advance(0);
+
+      // When
+      clearTabAccountData(client);
+      answer.resolve();
+      await seconds(clock, 4);
+
+      // Then
+      await expect(outcome).resolves.toBe(lost);
+      expect(tries).toBe(1);
+    },
+  );
+
+  it("fails with the lost try's error, not a later refusal's, when the account's data was cleared after both", async () => {
+    // Given a first try that is lost, and a second one refused for an update.
+    const clock = fakeClock();
+    const client = testQueryClient();
+    const lost = new ApiError("network", { method: "POST" });
+    const failures = [lost, refusal()];
+    let tries = 0;
+    const outcome = new MutationObserver<unknown, unknown, undefined>(
+      client,
+      optionsFor("stopTOTPOffer", {
+        mutationFn: () => Promise.reject(failures[tries++] ?? new Error("a third try")),
+      }),
+    )
+      .mutate(undefined)
+      .catch((err: unknown) => err);
+    await clock.advance(0);
+    await seconds(clock, 1);
+    expect(tries).toBe(2);
+
+    // When
+    clearTabAccountData(client);
+    await seconds(clock, 4);
+
+    // Then
+    await expect(outcome).resolves.toBe(lost);
+    expect(tries).toBe(2);
+  });
+
+  it("sends an idempotent write again that was pressed after the account's data was cleared", async () => {
+    // Given
+    const clock = fakeClock();
+    const client = testQueryClient();
+    clearTabAccountData(client);
+    let tries = 0;
+    const mutationFn = async () => {
+      tries++;
+      if (tries === 1) throw new ApiError("network", { method: "POST" });
+      return "sent";
+    };
+
+    // When
+    const write = settled(
+      new MutationObserver<unknown, unknown, undefined>(
+        client,
+        optionsFor("stopTOTPOffer", { mutationFn }),
+      ).mutate(undefined),
+    );
+    await seconds(clock, 4);
+
+    // Then
+    expect(write).toEqual({ as: "done", value: "sent" });
   });
 
   it.each([{ retry: 3 }, { retryDelay: 1_000 }, { networkMode: "online" }])(
