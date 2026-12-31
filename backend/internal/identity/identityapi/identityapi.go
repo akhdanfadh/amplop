@@ -1,6 +1,7 @@
 // Package identityapi registers identity's HTTP operations on the kit:
 // setup, sessions, two-factor authentication, email verification, password
-// reset, registration, members, maintenance, and the system email.
+// reset, registration, members, maintenance, the system email, and the notice
+// after a restore.
 package identityapi
 
 import (
@@ -13,6 +14,7 @@ import (
 	"amplop/internal/identity/members"
 	"amplop/internal/identity/passwordreset"
 	"amplop/internal/identity/registration"
+	"amplop/internal/identity/restorenotice"
 	"amplop/internal/identity/session"
 	"amplop/internal/identity/setup"
 	"amplop/internal/identity/systememail"
@@ -32,6 +34,7 @@ const (
 	tagMembers           = "Members"
 	tagMaintenance       = "Maintenance"
 	tagSystemEmail       = "System Email"
+	tagRestoreNotice     = "Restore Notice"
 )
 
 // Checker returns identity's access check, which the kit asks about every
@@ -47,14 +50,15 @@ func Checker(sessions *session.Service) httpapi.Checker {
 // count by.
 func Register(api *httpapi.API, setups *setup.Service, sessions *session.Service, twoFactor *totp.Service,
 	systemMail *systememail.Service, verification *emailverification.Service, memberService *members.Service,
-	maintenanceService *maintenance.Service, registrations *registration.Service, passwordResets *passwordreset.Service, now func() time.Time) {
+	maintenanceService *maintenance.Service, registrations *registration.Service, passwordResets *passwordreset.Service,
+	restoreNotices *restorenotice.Service, now func() time.Time) {
 	addTags(api)
 	addAccessRefusals(api)
 	api.DescribeInputExample(inputExample())
 	api.DescribeWrites(passwordProofOverview)
 
 	registerSetup(api, setups, now)
-	registerSession(api, sessions, now)
+	registerSession(api, sessions, restoreNotices, now)
 	registerTOTP(api, sessions, twoFactor, now)
 	registerSystemEmail(api, sessions, systemMail)
 	registerEmailVerification(api, verification)
@@ -62,6 +66,7 @@ func Register(api *httpapi.API, setups *setup.Service, sessions *session.Service
 	registerMaintenance(api, sessions, maintenanceService)
 	registerRegistration(api, sessions, registrations)
 	registerPasswordReset(api, passwordResets)
+	registerRestoreNotice(api, restoreNotices)
 }
 
 // addTags adds identity's tags, each with what its operations do, in the
@@ -79,6 +84,7 @@ func addTags(api *httpapi.API) {
 		"A member's session from before can only call Get Current Session and Sign Out. "+
 		"Every other operation that needs a session answers it 403 with type session-on-hold, but for one tagged Redirects, which redirects.")
 	api.AddTag(tagSystemEmail, "The instance's own sender of links and notices. Administrators only.")
+	api.AddTag(tagRestoreNotice, "The notice that the database was restored from a backup, which Get Current Session shows.")
 }
 
 // inputExample returns the API overview's example of input errors: setup's

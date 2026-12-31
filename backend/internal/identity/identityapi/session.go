@@ -6,6 +6,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"amplop/internal/identity/restorenotice"
 	"amplop/internal/identity/session"
 	"amplop/internal/infra/httpapi"
 	"amplop/internal/util/sensitive"
@@ -22,19 +23,20 @@ const (
 
 // sessionHandler holds what the session operations use.
 type sessionHandler struct {
-	service *session.Service
-	now     func() time.Time // counts the cookies' lifetimes
+	service        *session.Service
+	restoreNotices *restorenotice.Service
+	now            func() time.Time // counts the cookies' lifetimes
 }
 
 // registerSession adds sign-in, current account, sign-out, and the operations
 // that list and end the user's sessions.
-func registerSession(api *httpapi.API, service *session.Service, now func() time.Time) {
+func registerSession(api *httpapi.API, service *session.Service, restoreNotices *restorenotice.Service, now func() time.Time) {
 	api.AddSecurityScheme(challengeSecuritySchemeName, &huma.SecurityScheme{
 		Type: "apiKey", In: "cookie", Name: challengeCookieName,
 		Description: "Temporary password proof. Grants no session access.",
 	})
 
-	handler := sessionHandler{service: service, now: now}
+	handler := sessionHandler{service: service, restoreNotices: restoreNotices, now: now}
 	registerCreateSession(api, handler)
 	registerCreateSessionWithCode(api, handler)
 	registerGetCurrentSession(api, handler)

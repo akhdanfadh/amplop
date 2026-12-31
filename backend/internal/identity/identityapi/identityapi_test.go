@@ -29,7 +29,7 @@ var sessionCookieName = httpapi.ClearedSessionCookie().Name
 func document(t *testing.T) *huma.OpenAPI {
 	t.Helper()
 	api := httpapi.New(discard, nil, httpapi.Options{})
-	Register(api, nil, nil, nil, nil, nil, nil, nil, nil, nil, microtime.Now)
+	Register(api, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, microtime.Now)
 	_, err := api.OpenAPI()
 	require.NoError(t, err)
 	return api.Public().OpenAPI()

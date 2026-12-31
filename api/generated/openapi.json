@@ -1048,6 +1048,10 @@
               "null"
             ]
           },
+          "restoreNotice": {
+            "$ref": "#/components/schemas/RestoreNotice",
+            "description": "Present after amplop's database was restored from a backup. Absent for an account made since."
+          },
           "role": {
             "enum": [
               "member",
@@ -3257,6 +3261,38 @@
         },
         "required": [
           "data"
+        ],
+        "type": "object"
+      },
+      "RestoreNotice": {
+        "additionalProperties": false,
+        "properties": {
+          "dataAsOf": {
+            "description": "The time the restored data is from, read from the newest run of background work: shortly before the backup, or up to about an hour before it when Gmail cannot be connected. It is later than the backup if amplop ran on the restored data before the restore was recorded. Null when it is not known.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dismissedAt": {
+            "description": "When the account dismissed the notice (Dismiss Restore Notice). Null until then: a client shows it on every page once maintenanceReason is no longer restore.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "restoredAt": {
+            "description": "When the restore was recorded.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "restoredAt",
+          "dataAsOf",
+          "dismissedAt"
         ],
         "type": "object"
       },
@@ -11181,6 +11217,95 @@
         ]
       }
     },
+    "/restore-notice/dismiss": {
+      "post": {
+        "description": "Marks the signed-in account's notice of a restore dismissed, so clients stop showing it on every page. The notice stays readable. A later restore brings a new notice. Dismissing again changes nothing.",
+        "operationId": "dismissRestoreNotice",
+        "responses": {
+          "204": {
+            "description": "No Content",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "crossOriginRequest": {
+                    "$ref": "#/components/examples/crossOriginRequest"
+                  },
+                  "fetchDestinationRefused": {
+                    "$ref": "#/components/examples/fetchDestinationRefused"
+                  },
+                  "sessionOnHold": {
+                    "$ref": "#/components/examples/sessionOnHold"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "examples": {
+                  "serviceBusy": {
+                    "$ref": "#/components/examples/serviceBusy"
+                  },
+                  "updating": {
+                    "$ref": "#/components/examples/updating"
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Refused for one of the reasons its examples show.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/NoStore"
+              },
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "required": true,
+                "schema": {
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Dismiss Restore Notice",
+        "tags": [
+          "Restore Notice"
+        ],
+        "x-idempotent": true
+      }
+    },
     "/sessions": {
       "get": {
         "description": "Lists the signed-in account's live sessions. An account keeps at most 100 of them. A sign-in beyond that is not refused: it ends the one with the oldest lastActiveAt. A session's lastActiveAt can be up to 1 hour behind its last request.",
@@ -11582,7 +11707,7 @@
         ]
       },
       "get": {
-        "description": "Returns the signed-in account.",
+        "description": "Returns the signed-in account and, if the account was made before the last restore, the notice of that restore.",
         "operationId": "getCurrentSession",
         "responses": {
           "200": {
@@ -14615,6 +14740,10 @@
     {
       "description": "The instance's own sender of links and notices. Administrators only.",
       "name": "System Email"
+    },
+    {
+      "description": "The notice that the database was restored from a backup, which Get Current Session shows.",
+      "name": "Restore Notice"
     },
     {
       "description": "Connect, list, reconnect, and disconnect the signed-in account's Gmail accounts.",

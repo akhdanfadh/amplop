@@ -4120,6 +4120,82 @@ export const useSaveRegistrationSettings = <TError = ErrorType<InvalidRequestRes
       return useMutation(getSaveRegistrationSettingsMutationOptions(options), queryClient);
     }
 
+export const getDismissRestoreNoticeUrl = () => {
+
+
+
+
+  return `/api/v0/restore-notice/dismiss`
+}
+
+/**
+ * Marks the signed-in account's notice of a restore dismissed, so clients stop showing it on every page. The notice stays readable. A later restore brings a new notice. Dismissing again changes nothing.
+ * @summary Dismiss Restore Notice
+ */
+export const dismissRestoreNotice = async ( options?: Parameters<typeof transport>[1]): Promise<void> => {
+
+  return transport<void>(getDismissRestoreNoticeUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getDismissRestoreNoticeMutationKey = () => ['dismissRestoreNotice'] as const;
+
+export const getDismissRestoreNoticeMutationOptions = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof dismissRestoreNotice>>, TError,void, TContext>, request?: SecondParameter<typeof transport>}
+): UseMutationOptions<Awaited<ReturnType<typeof dismissRestoreNotice>>, TError,void, TContext> => {
+
+const mutationKey = getDismissRestoreNoticeMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof dismissRestoreNotice>>, void> = () => {
+
+
+          return  dismissRestoreNotice(requestOptions)
+        }
+
+
+
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/restore-notice/dismiss` }, { operationId: 'dismissRestoreNotice', operationName: 'dismissRestoreNotice' });
+
+
+  return  customOptions}
+
+    export type DismissRestoreNoticeMutationResult = NonNullable<Awaited<ReturnType<typeof dismissRestoreNotice>>>
+
+    export type DismissRestoreNoticeMutationError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>
+
+
+    /**
+ * Marks the signed-in account's notice of a restore dismissed, so clients stop showing it on every page. The notice stays readable. A later restore brings a new notice. Dismissing again changes nothing.
+ * @summary Dismiss Restore Notice
+ */
+export const useDismissRestoreNotice = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof dismissRestoreNotice>>, TError,void, TContext>, request?: SecondParameter<typeof transport>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof dismissRestoreNotice>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getDismissRestoreNoticeMutationOptions(options), queryClient);
+    }
+
 export const getListSessionsUrl = () => {
 
 
@@ -4398,7 +4474,7 @@ export const getGetCurrentSessionUrl = () => {
 }
 
 /**
- * Returns the signed-in account.
+ * Returns the signed-in account and, if the account was made before the last restore, the notice of that restore.
  * @summary Get Current Session
  */
 export const getCurrentSession = async ( options?: Parameters<typeof transport>[1]): Promise<ResponseCurrentSession> => {
@@ -4448,7 +4524,7 @@ export type GetCurrentSessionQueryError = ErrorType<UnauthenticatedResponse | Fe
 
 
 /**
- * Returns the signed-in account.
+ * Returns the signed-in account and, if the account was made before the last restore, the notice of that restore.
  * @summary Get Current Session
  */
 export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurrentSession>>, TError = ErrorType<UnauthenticatedResponse | FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>(
@@ -4462,7 +4538,7 @@ export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurren
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCurrentSession>>, TError> }
 /**
- * Returns the signed-in account.
+ * Returns the signed-in account and, if the account was made before the last restore, the notice of that restore.
  * @summary Get Current Session
  */
 export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurrentSession>>, TError = ErrorType<UnauthenticatedResponse | FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>(
@@ -4476,7 +4552,7 @@ export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurren
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCurrentSession>>, TError> }
 /**
- * Returns the signed-in account.
+ * Returns the signed-in account and, if the account was made before the last restore, the notice of that restore.
  * @summary Get Current Session
  */
 export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurrentSession>>, TError = ErrorType<UnauthenticatedResponse | FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>(
@@ -4484,7 +4560,7 @@ export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurren
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCurrentSession>>, TError> }
 /**
- * Returns the signed-in account.
+ * Returns the signed-in account and, if the account was made before the last restore, the notice of that restore.
  * @summary Get Current Session
  */
 export function useGetCurrentSession<TData = Awaited<ReturnType<typeof getCurrentSession>>, TError = ErrorType<UnauthenticatedResponse | FetchDestinationRefusedResponse | InternalErrorResponse | Problem>>(

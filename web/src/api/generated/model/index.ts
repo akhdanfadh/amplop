@@ -150,6 +150,7 @@ export * from './responseSystemEmailTestMessageResult.zod';
 export * from './responseTotpEnrollment.zod';
 export * from './responseTotpStatus.zod';
 export * from './responseWaitingBackupCodes.zod';
+export * from './restoreNotice.zod';
 export * from './saveMaintenanceBody.zod';
 export * from './saveMaintenanceSettingsBody.zod';
 export * from './saveRegistrationSettingsBody.zod';
