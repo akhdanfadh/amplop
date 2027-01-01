@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        way: [beside, half]
+        way: [alone, today]
         round: [1, 2, 3, 4, 5]
     runs-on: ubuntu-26.04
     timeout-minutes: 20
@@ -38,8 +38,8 @@ jobs:
           rest() { go test "$@" $(go list ./... | grep -vx $api); }
           start=$(date +%s)
           case $WAY in
-            beside) go test $api & rest; wait $! ;;
-            half) go test $api & rest -p 2; wait $! ;;
+            alone) go test $api ;;
+            today) go test ./... ;;
           esac
           echo "TRIAL $WAY $(($(date +%s) - start)) s"
 
