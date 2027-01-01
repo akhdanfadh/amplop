@@ -1,117 +1,134 @@
-# The weekly run, for what breaks with no change of ours: the checks
-# again, known vulnerabilities, and a longer fuzz of the HTML sanitizer.
-# And for what no pull request does: a whole measuring run.
-# Each job but checks runs the make target it is named after, once it has
-# set up the tools the runner lacks. CONTRIBUTING.md, "Checks on GitHub",
-# says what to do with a red run.
+# A timing trial on a throwaway branch, never merged.
 name: weekly
-
 on:
-  # Early on Sunday (UTC), as Renovate's weekly pull requests
-  # (.github/renovate.jsonc's schedule): the week's review starts on
-  # Monday morning, so the week's updates and this run's results are
-  # waiting then, even when GitHub starts the run many hours late.
-  # 02:22, off the hour, since GitHub may delay or drop scheduled work at
-  # the start of an hour, when its load is highest.
-  schedule:
-    - cron: "22 2 * * 0"
   workflow_dispatch:
-
 permissions:
   contents: read
-
 jobs:
-  # Outside a pull request, no job restores Go's files, so every Go test
-  # runs again, also under the race detector. A job that calls a workflow
-  # takes no runner, timeout, or steps: checks.yml's jobs set their own.
-  checks:
-    uses: $/.github/workflows/checks.yml
-
-  # Here and not on pull requests, which it would hold up: the measuring
-  # files are used a few times a year, so a break may wait a week.
-  check-measure:
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        way: [first, beside, alone, rest]
+        round: [1, 2]
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - run: make check-measure
-
-  audit-backend:
-    runs-on: ubuntu-26.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      # No Go cache: it would add a second Go cache of about 560 MB (see
-      # lint's comment in checks.yml).
-      - uses: actions/setup-go@v7.1.0
+      - id: go
+        uses: actions/setup-go@v7.1.0
         with:
           go-version-file: backend/go.mod
           cache: false
-      - run: make audit-backend
+      - uses: actions/cache/restore@v6.1.0
+        with:
+          path: |
+            ${{ steps.go.outputs.GOMODCACHE }}
+            ${{ steps.go.outputs.GOCACHE }}
+          key: go-Linux-X64-trial-none
+          restore-keys: go-Linux-X64-${{ steps.go.outputs.go-version }}-
+      - run: make fresh-backend && go -C backend vet ./... && go -C backend clean -testcache
+      - env:
+          WAY: ${{ matrix.way }}
+        run: |
+          api=amplop/internal/server/apitests
+          cd backend
+          rest() { go test $(go list ./... | grep -vx $api); }
+          start=$(date +%s)
+          case $WAY in
+            first) go test $api ./... ;;
+            beside) go test $api & rest; wait $! ;;
+            alone) go test $api ;;
+            rest) rest ;;
+          esac
+          echo "TRIAL $WAY $(($(date +%s) - start)) s"
 
-  audit-web:
+  scripts:
+    strategy:
+      matrix:
+        round: [1, 2]
     runs-on: ubuntu-26.04
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      # pnpm and Node only: pnpm audit reads the lockfiles.
       - uses: pnpm/setup@v3.2.0
         with:
           working-directory: web
-          install: false
-      - run: make audit-web
-
-  fuzz-backend:
-    runs-on: ubuntu-26.04
-    timeout-minutes: 30
-    # A job's permissions replace the run's, so contents is named again;
-    # actions, to download the last run's corpus.
-    permissions:
-      contents: read
-      actions: read
-    steps:
-      - uses: actions/checkout@v7.0.1
-        with:
-          persist-credentials: false
-      # No Go cache, as in audit-backend.
+          require-lockfile: true
       - uses: actions/setup-go@v7.1.0
         with:
           go-version-file: backend/go.mod
           cache: false
-      # Downloads the newest corpus a weekly run kept, then fuzzes; the
-      # token is for that download.
-      - id: fuzz
-        run: make fuzz-backend
-        env:
-          GH_TOKEN: ${{ github.token }}
-      # The failing input, which Go writes where the Makefile's
-      # fuzz-backend says and otherwise names only in the command that
-      # replays it.
-      - if: failure()
-        uses: actions/upload-artifact@v7.0.2
+      - run: |
+          start=$(date +%s)
+          export OASDIFF='go -C backend run github.com/oasdiff/oasdiff@v1.41.0'
+          printf '%s\n' measure/*.bats scripts/*.bats |
+            npx --yes --package=bats@1.13.0 -c 'xargs -n 1 -P 4 bats' > out
+          grep -c '^ok ' out; ! grep '^not ok' out
+          echo "TRIAL scripts $(($(date +%s) - start)) s"
+          git status --porcelain
+
+  lint:
+    strategy:
+      fail-fast: false
+      matrix:
+        from: [nothing, dev-save]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7.0.1
         with:
-          name: fuzz-failure
-          path: backend/internal/mail/messagecontent/testdata/fuzz/
-          if-no-files-found: ignore
-      # The corpus: the inputs Go found worth keeping, which the next run
-      # starts from, so each week's fuzz builds on the last. Inputs that
-      # passed only, generated HTML, so it reveals nothing; a failing one
-      # goes in fuzz-failure. Kept 90 days, a public repository's longest,
-      # so a week whose run comes late or fails still finds one before.
-      # It only grows; deleting the newest artifact starts the next run
-      # from the seeds. The folder, where Go keeps the corpus, is
-      # scripts/fuzz-corpus.sh's output. An empty one fails: ten minutes
-      # from the seeds alone keep about 1,050 inputs, so none means Go
-      # kept them elsewhere.
-      - uses: actions/upload-artifact@v7.0.2
+          persist-credentials: false
+      - id: go
+        uses: actions/setup-go@v7.1.0
         with:
-          name: fuzz-corpus
-          path: ${{ steps.fuzz.outputs.corpus }}
-          retention-days: 90
-          if-no-files-found: error
+          go-version-file: backend/go.mod
+          cache: false
+      - if: matrix.from == 'dev-save'
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: |
+            ${{ steps.go.outputs.GOMODCACHE }}
+            ${{ steps.go.outputs.GOCACHE }}
+          key: go-Linux-X64-trial-none
+          restore-keys: go-Linux-X64-${{ steps.go.outputs.go-version }}-
+      - env:
+          FROM: ${{ matrix.from }}
+        run: |
+          t() { s=$(date +%s); "${@:2}" > /dev/null; echo "TRIAL $FROM: $1 $(($(date +%s) - s)) s"; }
+          size() { echo "TRIAL $FROM: size $1 $(du -sm "$2" | cut -f1) MB, zstd $(tar -cf - -C "$2" . | zstd -T0 -c | wc -c | awk '{print int($1/1e6)}') MB"; }
+          version() { sed -n "s/^$1_VERSION := //p" Makefile; }
+          export GOBIN=$HOME/tools
+          build=$(go env GOCACHE) mod=$(go env GOMODCACHE)
+          # Each tool built into a cache of its own, so what FROM restored
+          # holds only what it held.
+          tools() {
+            go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(version GOLANGCI_LINT)
+            go install github.com/fe3dback/go-arch-lint@$(version GO_ARCH_LINT)
+            go install github.com/jdx/jactionlint/v2/cmd/jactionlint@$(version JACTIONLINT)
+            go install github.com/oasdiff/oasdiff@$(version OASDIFF)
+            go install github.com/sqlc-dev/sqlc/cmd/sqlc@$(version SQLC)
+          }
+          GOCACHE=$HOME/tools-build t "build five tools" tools
+          size "tools" "$GOBIN"
+          cd backend
+          t "golangci, tool built" "$GOBIN/golangci-lint" run ./...
+          "$GOBIN/golangci-lint" cache clean
+          t "golangci, packages compiled too" "$GOBIN/golangci-lint" run ./...
+          t "golangci, its own results kept" "$GOBIN/golangci-lint" run ./...
+          t "go-arch-lint, tool built" "$GOBIN/go-arch-lint" --output-color=false check
+          t "querylint" go run ./internal/infra/postgres/querylint
+          cd ..
+          t "jactionlint, tool built" "$GOBIN/jactionlint" --shellcheck= --pyflakes=
+          if [ "$FROM" = nothing ]; then
+            go clean -cache
+            chmod -R u+w "$mod"; rm -rf "$mod"
+            t "lint-backend and lint-workflows by go run, from nothing" make lint-workflows lint-backend
+            t "the same again" make lint-workflows lint-backend
+            size "build cache" "$build"; size "modules" "$mod"
+            size "golangci results" "$HOME/.cache/golangci-lint"
+          fi
