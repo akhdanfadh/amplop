@@ -168,6 +168,7 @@ func TestRestoreSettlesJobs(t *testing.T) {
 		require.NoError(t, emails.EnqueuePasswordChangedNotice(ctx, tx, member, microtime.Now()))
 		require.NoError(t, emails.EnqueueRecoveryNotice(ctx, tx, member, microtime.Now()))
 		require.NoError(t, emails.EnqueueSystemEmailChangeNotice(ctx, tx, 1, member, microtime.Now()))
+		require.NoError(t, emails.EnqueueRestoreNotice(ctx, tx, member))
 		saved, err := mails.EnqueueSync(ctx, tx, copied)
 		require.NoError(t, err)
 		require.True(t, saved)

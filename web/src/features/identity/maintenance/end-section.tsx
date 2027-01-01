@@ -1,10 +1,12 @@
 import { useRef, useState, type ReactElement, type ReactNode } from "react";
 import { useIsMutating, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { loadedFreshMs } from "@/api/cached-read";
 import { userMessage } from "@/api/problem";
 import {
   getSaveMaintenanceSettingsMutationKey,
   useGetMaintenanceSettings,
+  useGetSystemEmail,
   useSaveMaintenance,
 } from "@/api/generated/amplop";
 import { useReadFailure } from "@/api/read-failure";
@@ -22,12 +24,13 @@ import { restoredEndQuestion } from "./text";
  * EndSection is the section that ends a restore's maintenance, asked first,
  * with the administrator's password, in a dialog that stays until the server
  * answers. The dialog says first what becomes of members' passwords, which
- * PasswordsSection chooses. The server's allowedActions decides whether ending
- * is offered; where it isn't and systemEmailTestedSinceRestore explains why, a
- * way to System email stands in its place. Once maintenance has ended, by the
- * button or elsewhere, its heading says so and children, e.g. what to do next,
- * take the button's place. It shows nothing when it has seen no restore's
- * maintenance since it appeared, or while one started by hand since then runs.
+ * PasswordsSection chooses, and whether members are emailed about the restore.
+ * The server's allowedActions decides whether ending is offered; where it isn't
+ * and systemEmailTestedSinceRestore explains why, a way to System email stands
+ * in its place. Once maintenance has ended, by the button or elsewhere, its
+ * heading says so and children, e.g. what to do next, take the button's place.
+ * It shows nothing when it has seen no restore's maintenance since it appeared,
+ * or while one started by hand since then runs.
  */
 export function EndSection({ children }: { children?: ReactNode }): ReactElement | null {
   const signedIn = useLiveSession();
@@ -49,6 +52,11 @@ export function EndSection({ children }: { children?: ReactNode }): ReactElement
   const read = useGetMaintenanceSettings();
   const failure = useReadFailure(read);
   const settings = read.data?.data;
+  // Best effort: when the read fails, the dialog says that people are emailed if
+  // system email has passed a test.
+  const systemEmail = useGetSystemEmail({
+    query: { enabled: afterRestore, staleTime: loadedFreshMs },
+  }).data?.data;
   // The end carries out what is saved. While a choice is on its way, or the read
   // after it failed, nobody knows what that is.
   const saving = useIsMutating({ mutationKey: getSaveMaintenanceSettingsMutationKey() }) > 0;
@@ -62,6 +70,7 @@ export function EndSection({ children }: { children?: ReactNode }): ReactElement
     restoredEndQuestion(
       // No choice to make means no member.
       !offersPasswordChoice(settings) ? undefined : settings.keepPasswords ? "keep" : "expire",
+      systemEmail && (systemEmail.settings?.testedAt ?? null),
     );
 
   return (

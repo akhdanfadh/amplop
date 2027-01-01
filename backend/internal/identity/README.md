@@ -15,7 +15,7 @@ Every other area learns the signed-in member from its access check.
 - `maintenance`: whether amplop is under maintenance, so that only administrators can use it, its start and end, and the choice of what the end after a restore does with members' passwords.
 - `emailverification`: the link that proves a member reads their email address.
 - [`passwordreset`](passwordreset/README.md): the link that lets a member choose a new password, and the notice afterwards.
-- `restorenotice`: the notice that tells each member amplop was restored from a backup, and its dismissal.
+- `restorenotice`: the email and the notice that tell each member amplop was restored from a backup, the notice's dismissal, and the list of those not emailed.
 - [`systememail`](systememail/README.md): the mail server settings an administrator saves, every message amplop sends through them, and the notice that tells every administrator of a change.
 
 Around them, `identityapi` holds the operations, `identityjobs` the background jobs, `identitystore` the PostgreSQL code, `identitycli` the console of `recover-admin`, and `systememail/smtp` the connector to a mail server.
@@ -35,11 +35,11 @@ flowchart TD
     Reset --> Maintenance
     Recovery["recovery"] --> Mail
     Members["members"]
-    RestoreNotice["restorenotice"]
+    RestoreNotice["restorenotice"] --> Mail
 ```
 
 An arrow is a call from one feature's service to another's.
-The four arrows to `systememail` are sends.
+The five arrows to `systememail` are sends.
 No feature calls `members`, `setup`, `recovery`, `registration`, `emailverification`, `passwordreset`, or `restorenotice`.
 
 A feature also uses another's types and plain functions with no service call, which no arrow shows, e.g. `account`'s password rule or `maintenance`'s rule on whom it keeps out, and reaches another's tables for a read, e.g. `session` the row that says whether amplop is under maintenance.
@@ -66,12 +66,12 @@ A write that changes another feature's tables, or more than one feature's, is on
 - `StopTOTPOffer`: `account`'s stopped two-factor offer.
 - `UpdateMember`: `account`'s deactivation, and with it `session`'s sessions and unfinished sign-ins and the links of `emailverification` and `passwordreset`.
 - `CompletePasswordReset`: `passwordreset`'s links, `account`'s password and stopped two-factor offer, `session`'s sessions, sign-ins, and attempts, `totp`'s unfinished setup and waiting backup codes, and the notice's job.
-- `UpdateMaintenance`: the maintenance row, and with it the expiry of `account`'s passwords when a restore's end stops them.
+- `UpdateMaintenance`: the maintenance row, and with it, when a restore's maintenance ends, the expiry of `account`'s passwords where it stops them, and `restorenotice`'s emails to those not emailed yet.
 - `UpdateRecovery`: `account`'s password and stopped two-factor offer, `totp`'s factor and attempts, `session`'s sessions, sign-ins, and attempts, `passwordreset`'s links, and `recovery`'s job; with the option `--remove-system-email` also `systememail`'s settings and counted test messages, and every account's links.
 
 Each takes its locks in the order the package comment of `internal/infra/postgres` gives.
 
-The rows a recorded restore changes are saved in the database kit's transaction that ends the restore, not in one of `identitystore.DB`: `account`'s passwords (`ExpireAdminUserPasswordsWithoutTOTP`), the maintenance row (`StartMaintenanceAfterRestore`), and `restorenotice`'s row for every account (`SaveRestoreNotices`), in the order `identity.RestoreSteps` gives.
+The rows a recorded restore changes are saved in the database kit's transaction that ends the restore, not in one of `identitystore.DB`: `account`'s passwords (`ExpireAdminUserPasswordsWithoutTOTP`), the maintenance row (`StartMaintenanceAfterRestore`), and `restorenotice`'s row for every account, with an email to each administrator (`SaveRestoreNotices`), in the order `identity.RestoreSteps` gives.
 
 ## Decisions across features
 
@@ -99,7 +99,7 @@ What a handler may hand a method such as `systememail.Service.Send` is left to r
 **Maintenance is one state, whatever started it.**
 An administrator starts it in the app, the operator with `amplop start-maintenance`, and a recorded restore by itself: `identity.RestoreSteps` starts it in the transaction that ends the restore, so no copy serves the restored database before members are kept out.
 It keeps out the same people each time.
-Its reason, saved with it, chooses the words and the page an administrator ends it on, and what the end does with passwords.
+Its reason, saved with it, chooses the words and the page an administrator ends it on, what the end does with passwords, and whom amplop emails about a restore, and when.
 The end after a restore expires every member's, since the backup may hold one that someone replaced, unless an administrator saved the choice to keep them.
 A member whose password expires needs the emailed link to get in, so an end that expires them is refused until a test message has passed since the restore, unless no member is active (`allowedActions` in `maintenance`).
 The restore itself stops the password of an administrator without two-factor authentication, who could else sign in with it during maintenance.

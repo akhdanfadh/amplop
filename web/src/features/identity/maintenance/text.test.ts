@@ -21,25 +21,33 @@ describe("endQuestion", () => {
   });
 });
 
-describe("restoredEndQuestion", () => {
-  const opens =
-    "amplop opens to everyone who is active in Members, also anyone deactivated after the backup was made, unless you deactivated them again. Visitors can create member accounts if registration is open.";
+/**
+ * opens is whom the end opens amplop to, with what it says of emails.
+ */
+const opens = (emails: string) =>
+  `amplop opens to everyone who is active in Members, also anyone deactivated after the backup was made, unless you deactivated them again.${emails} Visitors can create member accounts if registration is open.`;
+const emailed = opens(" Everyone active is emailed about the restore.");
 
+describe("restoredEndQuestion", () => {
   it.each([
     {
       name: "first that old passwords stop working",
       passwords: "expire",
-      text: `Everyone else's old password stops working. When they sign in, amplop offers to email them a link to choose a new one.\n\n${opens}`,
+      text: `Everyone else's old password stops working. When they sign in, amplop offers to email them a link to choose a new one.\n\n${emailed}`,
     },
     {
       name: "first that old passwords keep working",
       passwords: "keep",
-      text: `Everyone else's old password keeps working. If someone had replaced theirs, the old one works again, also for anyone else who knows it.\n\n${opens}`,
+      text: `Everyone else's old password keeps working. If someone had replaced theirs, the old one works again, also for anyone else who knows it.\n\n${emailed}`,
     },
-    { name: "nothing of passwords without members", passwords: undefined, text: opens },
+    {
+      name: "nothing of passwords or emails without members",
+      passwords: undefined,
+      text: opens(""),
+    },
   ] as const)("says $name", ({ passwords, text }) => {
     // When
-    const question = restoredEndQuestion(passwords);
+    const question = restoredEndQuestion(passwords, "2026-11-01T09:00:00Z");
 
     // Then
     expect(question.text).toBe(text);

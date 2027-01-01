@@ -903,8 +903,8 @@ stops and leaves the database as it was. The dump holds background work
 as it stood when it was taken, also what ended since. `record-restore`
 tells amplop so, and the next start settles that work: a message that was
 waiting is not sent, since it may have gone out already, and its sender
-finds it in the Outbox; a password reset link that was waiting is not
-mailed; and the rest goes on.
+finds it in the Outbox; a password reset link, or an email about an
+earlier restore, that was waiting is not mailed; and the rest goes on.
 
 ```sh
 # With your own proxy: first close its route to amplop, e.g. turn off
@@ -970,6 +970,11 @@ A member who has used up their links can ask again after
 Once maintenance has ended, everyone whose account was in the backup gets a
 notice in amplop: at the top of every page until they dismiss it, with the time
 the restored data is from and a link to what to check in their own account.
+
+amplop also emails them about the restore, but only while system email has
+passed a test: administrators when it starts, and everyone else who is active
+when maintenance ends. After that, an administrator sees on the page "Restored
+from a backup" whom amplop could not email, and can email them there.
 
 If the command with `--wait` fails, or does not return, see [When amplop is
 not ready](#when-amplop-is-not-ready). Where that section says
@@ -1042,8 +1047,9 @@ docker compose run --rm --no-deps amplop record-restore
 Then follow the steps above from `docker compose up -d --wait amplop`.
 That start signs everyone out, ends every link sent before, and sends no
 message that was waiting. It puts amplop under maintenance too, until you
-end it as above; everyone then gets the notice. The line with
-`rebuild-search` rebuilds the search index before Caddy opens the site.
+end it as above; everyone then gets the notice. The emails about the restore
+go out as above. The line with `rebuild-search` rebuilds the search index
+before Caddy opens the site.
 
 If you forget it, amplop can send such a message a second time, and a
 session someone ended, or a link someone used, works again. amplop is then
@@ -1346,7 +1352,7 @@ connection refused`, explained below, has its `outcome`, which says
 whether amplop sent it or why not, or, for a send that failed, its error:
 
 ```sh
-docker compose logs amplop | grep -E 'registration email|password reset link|system email change notice|system email send failed|outbound connection refused'
+docker compose logs amplop | grep -E 'registration email|password reset link|system email change notice|restore notice|system email send failed|outbound connection refused'
 ```
 
 A line `outbound connection refused` with `rule=floor` means amplop would

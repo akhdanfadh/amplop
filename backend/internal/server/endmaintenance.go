@@ -74,7 +74,8 @@ sign in: run amplop recover-admin <email>.
 	if ending.AfterRestore {
 		answer += `
 Members, registration, and system email are as they were when the backup
-was made: check them in the app.
+was made: check them in the app. If system email has passed a test, amplop
+now emails everyone who is active and wasn't emailed about the restore yet.
 `
 	}
 	_, err = io.WriteString(output, answer)

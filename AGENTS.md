@@ -170,7 +170,7 @@ The web app reads these from the contract; keep them stable:
   maintenance has ended. `under-maintenance` is a form's own refusal: show
   it, never wait on it.
 - The server links only these web addresses, in emails and redirects:
-  `/sign-in` (with `prompt=login`, which opens the form also over a
+  `/`, `/sign-in` (with `prompt=login`, which opens the form also over a
   session), `/verify-email`, `/reset-password`, `/register/complete`,
   `/security` (in messages already sent), and `/connected-accounts`. The
   web keeps each a page, or a redirect to one, wherever its pages move; a

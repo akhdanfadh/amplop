@@ -1,5 +1,7 @@
 import type { ReactElement } from "react";
 import { createFileRoute, redirect } from "@tanstack/react-router";
+import { getListRestoreEmailsQueryOptions } from "@/api/generated/amplop";
+import { cachedRead } from "@/api/cached-read";
 import { RestoreNoticePage } from "@/features/identity/restore-notice/page";
 
 /**
@@ -17,6 +19,19 @@ export const Route = createFileRoute("/_app/settings/restore-notice")({
       !(role === "admin" && maintenanceReason === "restore")
     )
       throw redirect({ to: "/settings", replace: true });
+  },
+  // Read first, so the section on the emails does not move what stands below it
+  // as it comes. A failed read is the section's to say.
+  loader: async ({ context: { queryClient, session } }) => {
+    if (session.role !== "admin" || !session.restoreNotice) return;
+    // The page has no such section before that maintenance ends.
+    if (session.maintenanceReason === "restore") return;
+    // Tried even when the browser reports offline, so it never waits for the
+    // connection.
+    await cachedRead(queryClient, {
+      ...getListRestoreEmailsQueryOptions(),
+      networkMode: "always",
+    }).catch(() => undefined);
   },
   component: RestoreNoticeRoute,
   head: () => ({ meta: [{ title: "Restored from a backup - amplop" }] }),

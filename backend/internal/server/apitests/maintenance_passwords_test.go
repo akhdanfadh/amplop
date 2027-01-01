@@ -819,7 +819,8 @@ func TestEndMaintenancePasswords(t *testing.T) {
 	const (
 		check = `
 Members, registration, and system email are as they were when the backup
-was made: check them in the app.
+was made: check them in the app. If system email has passed a test, amplop
+now emails everyone who is active and wasn't emailed about the restore yet.
 `
 		untested = "amplop is still under maintenance: members choose a new password through an emailed link, and system email has passed no test message since the restore. "
 		orKeep   = "If the backup has everyone's newest password, e.g. after a planned move, you can keep the old ones instead, on the page Restored from a backup"

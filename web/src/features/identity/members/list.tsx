@@ -5,6 +5,7 @@ import { failureMessage } from "@/api/problem";
 import {
   getGetMaintenanceSettingsQueryKey,
   getListMembersQueryKey,
+  getListRestoreEmailsQueryKey,
   useDeactivateMember,
   useReactivateMember,
 } from "@/api/generated/amplop";
@@ -56,10 +57,12 @@ export function MemberList({
       onMutate: () => client.cancelQueries({ queryKey: getListMembersQueryKey(), exact: true }),
       onSuccess: showChanged,
       // Every outcome, a lost answer included, is settled by the server's list.
-      // The end of a restore's maintenance depends on whether a member is active.
+      // The end of a restore's maintenance depends on whether a member is active,
+      // and the emails about a restore list active accounts alone.
       onSettled: () => {
         void client.invalidateQueries({ queryKey: getListMembersQueryKey() });
         void client.invalidateQueries({ queryKey: getGetMaintenanceSettingsQueryKey() });
+        void client.invalidateQueries({ queryKey: getListRestoreEmailsQueryKey() });
       },
     },
   };

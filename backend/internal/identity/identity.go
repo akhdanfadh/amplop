@@ -78,14 +78,14 @@ func New(pool *pgxpool.Pool, client *dbosutil.Client, keys *encryption.Keyring, 
 	passwordResets := passwordreset.New(db, systemMail, maintenanceService, budget, publicURL, now)
 	memberService := members.New(db, now)
 	recoveries := recovery.New(db, systemMail, publicURL)
-	restoreNotices := restorenotice.New(db, now)
+	restoreNotices := restorenotice.New(db, systemMail, publicURL, now)
 
 	return &Area{
 		mountAPI: func(api *httpapi.API) {
 			identityapi.Register(api, setups, sessions, twoFactor, systemMail, verification, memberService, maintenanceService, registrations, passwordResets, restoreNotices, now)
 		},
 		mountJobs: func(w *dbosutil.Worker, waits identityjobs.Waits) error {
-			return identityjobs.Register(w, sessions, twoFactor, systemMail, verification, registrations, passwordResets, recoveries, waits, logger)
+			return identityjobs.Register(w, sessions, twoFactor, systemMail, verification, registrations, passwordResets, restoreNotices, recoveries, waits, logger)
 		},
 		checker:    identityapi.Checker(sessions),
 		setup:      setups,

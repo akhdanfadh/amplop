@@ -799,7 +799,7 @@ func TestEndMaintenance(t *testing.T) {
 
 	// Then
 	require.NoError(t, err)
-	assert.Contains(t, output, "check them in the app.\n")
+	assert.Contains(t, output, "check them in the app. ")
 	assert.False(t, underMaintenance(t, api))
 	assert.Equal(t, []maintenanceEvent{{At: deployment.Clock.Now()}}, maintenanceEvents(t, deployment, maintenanceEnded))
 	assert.Equal(t, []string{"amplop end-maintenance"}, writers())

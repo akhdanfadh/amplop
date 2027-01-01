@@ -58,6 +58,7 @@ import {
   ResponseRegistrationRequestResult,
   ResponseRegistrationSettings,
   ResponseRenamedAccount,
+  ResponseRestoreEmails,
   ResponseSentEmailVerification,
   ResponseSetupStatus,
   ResponseSignInResult,
@@ -2094,7 +2095,7 @@ export const getSaveMaintenanceUrl = () => {
 }
 
 /**
- * Starts or ends maintenance. During it only administrators can use amplop, and background work goes on; a member's session stays, and works again once maintenance ends. Each request checks the account's password, also one that changes nothing, and wrong passwords count toward the sign-in limits. A value that amplop is at already changes and records nothing, so a start leaves a restore's maintenance as it is. The end of a restore's maintenance also expires every member's password, unless keepPasswords is saved as true. Each start and each end is recorded in the audit log, and so is that passwords expired.
+ * Starts or ends maintenance. During it only administrators can use amplop, and background work goes on; a member's session stays, and works again once maintenance ends. Each request checks the account's password, also one that changes nothing, and wrong passwords count toward the sign-in limits. A value that amplop is at already changes and records nothing, so a start leaves a restore's maintenance as it is. The end of a restore's maintenance also expires every member's password, unless keepPasswords is saved as true, and then emails each active account that was not emailed about the restore yet, if system email has passed a test. Each start and each end is recorded in the audit log, and so is that passwords expired.
  * @summary Save Maintenance
  */
 export const saveMaintenance = async (newMaintenanceState: NewMaintenanceState, options?: Parameters<typeof transport>[1]): Promise<void> => {
@@ -2147,7 +2148,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type SaveMaintenanceMutationVariables = {data: NewMaintenanceState}
 
     /**
- * Starts or ends maintenance. During it only administrators can use amplop, and background work goes on; a member's session stays, and works again once maintenance ends. Each request checks the account's password, also one that changes nothing, and wrong passwords count toward the sign-in limits. A value that amplop is at already changes and records nothing, so a start leaves a restore's maintenance as it is. The end of a restore's maintenance also expires every member's password, unless keepPasswords is saved as true. Each start and each end is recorded in the audit log, and so is that passwords expired.
+ * Starts or ends maintenance. During it only administrators can use amplop, and background work goes on; a member's session stays, and works again once maintenance ends. Each request checks the account's password, also one that changes nothing, and wrong passwords count toward the sign-in limits. A value that amplop is at already changes and records nothing, so a start leaves a restore's maintenance as it is. The end of a restore's maintenance also expires every member's password, unless keepPasswords is saved as true, and then emails each active account that was not emailed about the restore yet, if system email has passed a test. Each start and each end is recorded in the audit log, and so is that passwords expired.
  * @summary Save Maintenance
  */
 export const useSaveMaintenance = <TError = ErrorType<InvalidRequestResponse | UnauthenticatedResponse | Problem | RequestTimeoutResponse | RequestTooLargeResponse | UnsupportedMediaTypeResponse | InternalErrorResponse>,
@@ -4129,7 +4130,7 @@ export const getDismissRestoreNoticeUrl = () => {
 }
 
 /**
- * Marks the signed-in account's notice of a restore dismissed, so clients stop showing it on every page. The notice stays readable. A later restore brings a new notice. Dismissing again changes nothing.
+ * Marks the signed-in account's notice of a restore dismissed, so clients stop showing it on every page. The notice stays readable, and an email about the restore that has not gone out still goes. A later restore brings a new notice. Dismissing again changes nothing.
  * @summary Dismiss Restore Notice
  */
 export const dismissRestoreNotice = async ( options?: Parameters<typeof transport>[1]): Promise<void> => {
@@ -4182,7 +4183,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
     /**
- * Marks the signed-in account's notice of a restore dismissed, so clients stop showing it on every page. The notice stays readable. A later restore brings a new notice. Dismissing again changes nothing.
+ * Marks the signed-in account's notice of a restore dismissed, so clients stop showing it on every page. The notice stays readable, and an email about the restore that has not gone out still goes. A later restore brings a new notice. Dismissing again changes nothing.
  * @summary Dismiss Restore Notice
  */
 export const useDismissRestoreNotice = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>,
@@ -4194,6 +4195,198 @@ export const useDismissRestoreNotice = <TError = ErrorType<UnauthenticatedRespon
         TContext
       > => {
       return useMutation(getDismissRestoreNoticeMutationOptions(options), queryClient);
+    }
+
+export const getListRestoreEmailsUrl = () => {
+
+
+
+
+  return `/api/v0/restore-notice/emails`
+}
+
+/**
+ * Returns whose email about the last restore is not sent. Both lists are empty when everyone was emailed, when the database was never restored, and once the restore is too long ago for the news to help.
+ * @summary List Unsent Restore Emails
+ */
+export const listRestoreEmails = async ( options?: Parameters<typeof transport>[1]): Promise<ResponseRestoreEmails> => {
+
+  return transport<ResponseRestoreEmails>(getListRestoreEmailsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+    ,
+    schema: ResponseRestoreEmails
+  }
+);}
+
+
+
+
+
+export const getListRestoreEmailsQueryKey = () => {
+    const queryKey = [
+    `/api/v0/restore-notice/emails`
+    ] as const;
+    return queryKey as DataTag<typeof queryKey, Awaited<ReturnType<typeof listRestoreEmails>>, ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>;
+    }
+
+
+export const getListRestoreEmailsQueryOptions = <TData = Awaited<ReturnType<typeof listRestoreEmails>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listRestoreEmails>>, TError, TData>>, request?: SecondParameter<typeof transport>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListRestoreEmailsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listRestoreEmails>>> = ({ signal }) => listRestoreEmails({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listRestoreEmails>>, TError, TData> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listRestoreEmails>>, TError> }
+}
+
+export type ListRestoreEmailsQueryResult = NonNullable<Awaited<ReturnType<typeof listRestoreEmails>>>
+export type ListRestoreEmailsQueryError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>
+
+
+/**
+ * Returns whose email about the last restore is not sent. Both lists are empty when everyone was emailed, when the database was never restored, and once the restore is too long ago for the news to help.
+ * @summary List Unsent Restore Emails
+ */
+export function useListRestoreEmails<TData = Awaited<ReturnType<typeof listRestoreEmails>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listRestoreEmails>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listRestoreEmails>>,
+          TError,
+          Awaited<ReturnType<typeof listRestoreEmails>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof transport>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listRestoreEmails>>, TError> }
+/**
+ * Returns whose email about the last restore is not sent. Both lists are empty when everyone was emailed, when the database was never restored, and once the restore is too long ago for the news to help.
+ * @summary List Unsent Restore Emails
+ */
+export function useListRestoreEmails<TData = Awaited<ReturnType<typeof listRestoreEmails>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listRestoreEmails>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listRestoreEmails>>,
+          TError,
+          Awaited<ReturnType<typeof listRestoreEmails>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof transport>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listRestoreEmails>>, TError> }
+/**
+ * Returns whose email about the last restore is not sent. Both lists are empty when everyone was emailed, when the database was never restored, and once the restore is too long ago for the news to help.
+ * @summary List Unsent Restore Emails
+ */
+export function useListRestoreEmails<TData = Awaited<ReturnType<typeof listRestoreEmails>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listRestoreEmails>>, TError, TData>>, request?: SecondParameter<typeof transport>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listRestoreEmails>>, TError> }
+/**
+ * Returns whose email about the last restore is not sent. Both lists are empty when everyone was emailed, when the database was never restored, and once the restore is too long ago for the news to help.
+ * @summary List Unsent Restore Emails
+ */
+export function useListRestoreEmails<TData = Awaited<ReturnType<typeof listRestoreEmails>>, TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listRestoreEmails>>, TError, TData>>, request?: SecondParameter<typeof transport>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listRestoreEmails>>, TError> } {
+
+  const queryOptions = getListRestoreEmailsQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listRestoreEmails>>, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getSendRestoreEmailsUrl = () => {
+
+
+
+
+  return `/api/v0/restore-notice/emails`
+}
+
+/**
+ * Emails, in the background, each account List Unsent Restore Emails lists as unsent. Repeated, it emails nobody whose email is on its way or sent.
+ * @summary Send Restore Emails
+ */
+export const sendRestoreEmails = async ( options?: Parameters<typeof transport>[1]): Promise<void> => {
+
+  return transport<void>(getSendRestoreEmailsUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getSendRestoreEmailsMutationKey = () => ['sendRestoreEmails'] as const;
+
+export const getSendRestoreEmailsMutationOptions = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendRestoreEmails>>, TError,void, TContext>, request?: SecondParameter<typeof transport>}
+): UseMutationOptions<Awaited<ReturnType<typeof sendRestoreEmails>>, TError,void, TContext> => {
+
+const mutationKey = getSendRestoreEmailsMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof sendRestoreEmails>>, void> = () => {
+
+
+          return  sendRestoreEmails(requestOptions)
+        }
+
+
+
+        const customOptions = writeOptions({...mutationOptions, mutationFn}, { url: `/api/v0/restore-notice/emails` }, { operationId: 'sendRestoreEmails', operationName: 'sendRestoreEmails' });
+
+
+  return  customOptions}
+
+    export type SendRestoreEmailsMutationResult = NonNullable<Awaited<ReturnType<typeof sendRestoreEmails>>>
+
+    export type SendRestoreEmailsMutationError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>
+
+
+    /**
+ * Emails, in the background, each account List Unsent Restore Emails lists as unsent. Repeated, it emails nobody whose email is on its way or sent.
+ * @summary Send Restore Emails
+ */
+export const useSendRestoreEmails = <TError = ErrorType<UnauthenticatedResponse | Problem | InternalErrorResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof sendRestoreEmails>>, TError,void, TContext>, request?: SecondParameter<typeof transport>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof sendRestoreEmails>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getSendRestoreEmailsMutationOptions(options), queryClient);
     }
 
 export const getListSessionsUrl = () => {

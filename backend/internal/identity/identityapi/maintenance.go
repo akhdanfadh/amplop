@@ -79,7 +79,7 @@ func registerSaveMaintenance(api *httpapi.API, handler maintenanceHandler) {
 		Description: "Starts or ends maintenance. During it only administrators can use amplop, and background work goes on; a member's session stays, and works again once maintenance ends. " +
 			"Each request checks the account's password, also one that changes nothing, and wrong passwords count toward the sign-in limits. " +
 			"A value that amplop is at already changes and records nothing, so a start leaves a restore's maintenance as it is. " +
-			"The end of a restore's maintenance also expires every member's password, unless keepPasswords is saved as true. " +
+			"The end of a restore's maintenance also expires every member's password, unless keepPasswords is saved as true, and then emails each active account that was not emailed about the restore yet, if system email has passed a test. " +
 			"Each start and each end is recorded in the audit log, and so is that passwords expired.",
 		DefaultStatus: http.StatusNoContent,
 		Responses:     saveMaintenanceResponses(api),

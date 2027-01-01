@@ -41,6 +41,7 @@ var passwordProofRows = map[string]passwordProofRow{
 	"saveMaintenanceSettings":    {reason: "only the end of maintenance carries out the saved choice, and that asks"},
 	"saveRegistrationSettings":   {asks: map[string]any{"open": true}, bodyDecides: true},
 	"saveSystemEmail":            {asks: noMailServer()},
+	"sendRestoreEmails":          {reason: "it only emails accounts that are there about a restore"},
 	"sendSystemEmailTestMessage": {reason: "a passed test ends a pause of registration, which an administrator opened"},
 	"showWaitingTOTPBackupCodes": {asks: map[string]any{}},
 	"startTOTPEnrollment":        {asks: map[string]any{}},

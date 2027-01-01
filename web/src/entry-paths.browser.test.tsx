@@ -10,6 +10,7 @@ import type { FileRouteTypes } from "./routeTree.gen";
  * move, and TypeScript fails here when one is no longer a route.
  */
 const entryPaths = [
+  "/",
   "/sign-in",
   "/verify-email",
   "/reset-password",
